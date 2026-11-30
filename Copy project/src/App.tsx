@@ -231,7 +231,7 @@ export default function App(){
 
   function handleSelectOrgan(org:string|null){
     setSelected(org);
-    if(org)setShowOrganModal(true);
+    if(!org)setShowOrganModal(false);
   }
 
   function quickLaunchPreset(preset:typeof LAB_PRESETS[0]){

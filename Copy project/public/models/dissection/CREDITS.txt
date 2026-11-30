@@ -1,0 +1,9 @@
+BodyParts3D, © The Database Center for Life Science.
+https://dbarchive.biosciencedbc.jp/en/bodyparts3d/
+Source files: BodyParts3D 4.0 is_a OBJ surfaces in the project repository.
+Additional liver and lung lobe STLs: Kevin-Mattheus-Moerman/BodyParts3D, assets/BodyParts3D_data/stl.
+https://github.com/Kevin-Mattheus-Moerman/BodyParts3D
+These derivative model layers are provided under the original source notices, Creative Commons Attribution-ShareAlike 2.1 Japan.
+https://creativecommons.org/licenses/by-sa/2.1/jp/
+Changes: selection, a shared coordinate transform, smooth normals, short-range baked ambient occlusion, degenerate-face removal, indexed meshes, simplification and meshopt compression. Original concept IDs and source identifiers are included in parts.json.
+Generic educational surface anatomy. Clipping shows mesh interiors. These data do not contain scan intensities, measured tissue textures, or physiological animation.
