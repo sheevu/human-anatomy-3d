@@ -15,7 +15,7 @@ import Summary from './Summary';
 import KYCModal from './KYCModal';
 import DiabetesTracker from './DiabetesTracker';
 import Chat from './Chat';
-import OrganCareModal from './OrganCareModal';
+import EvidenceDrawer from './EvidenceDrawer';
 
 const Anatomy=lazy(()=>import('./Anatomy'));
 
@@ -242,7 +242,7 @@ export default function App(){
 
   function handleSelectOrgan(org:string|null){
     setSelected(org);
-    if(org)setShowOrganModal(true);
+    setShowOrganModal(Boolean(org));
   }
 
   function quickLaunchPreset(preset:typeof LAB_PRESETS[0]){
@@ -281,6 +281,7 @@ export default function App(){
         onOpenCareModal={()=>setShowOrganModal(true)}
         onOpenChatWithOrgan={()=>navigate('chat')}
       />
+      {selected && showOrganModal && <EvidenceDrawer hi={hi} organ={selected} reports={page==='detail'?(report?[report]:[]):timelineDate?snapshot:reports.slice(0,1)} onClose={()=>setShowOrganModal(false)}/>}
     </Suspense>
   );
 
@@ -1020,17 +1021,7 @@ export default function App(){
         />
       )}
 
-      {showOrganModal&&selected&&(
-        <OrganCareModal
-          organKey={selected}
-          hi={hi}
-          reportRows={report?.rows || rows}
-          onClose={()=>setShowOrganModal(false)}
-          onFocus={()=>{
-            setShowOrganModal(false);
-          }}
-        />
-      )}
+
 
       {share&&report&&profile&&(
         <Modal title={t.summary} onClose={()=>setShare(false)}>
