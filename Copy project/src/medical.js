@@ -209,17 +209,18 @@ export const organs = {
   }
 };
 
+// Educational associations only; a lab result never proves organ damage.
 export function organFor(name) {
-  if (!name) return null;
-  const n = name.toLowerCase().trim();
-  if (/glucose|sugar|hba1c|glycated|insulin|c-peptide|diabetes|fbs|ppbs/.test(n)) return 'pancreas';
-  if (/alt|ast|sgpt|sgot|bilirubin|alkaline phosphatase|ggt|gamma gt|liver|hepatic|albumin|globulin/.test(n)) return 'liver';
-  if (/creatinine|egfr|gfr|urea|bun|uric acid|renal|kidney|microalbumin/.test(n)) return 'kidneys';
-  if (/cholesterol|ldl|hdl|triglyceride|lipid|vldl|cardiac|troponin|apob|blood pressure/.test(n)) return 'heart';
-  if (/spo2|oxygen|respiratory|lung|pco2|po2|fev1/.test(n)) return 'lungs';
-  if (/tsh|thyroid|t3|t4|cortisol|b12|brain|neuro/.test(n)) return 'brain';
-  if (/gastrin|h\.?\s*pylori|pepsinogen|stomach|gastric|acidity/.test(n)) return 'stomach';
-  if (/calprotectin|stool|gut|intestinal|colon|amylase|lipase|celiac/.test(n)) return 'intestines';
+  const n = String(name || '').toLowerCase().trim().replace(/\s+/g,' ');
+  if (/^(tsh|thyroid.*|free t[34]|total t[34]|t[34]|cortisol|vitamin b12)$/.test(n)) return null; // thyroid mesh not yet in whole-body registry
+  if (/^(fasting (blood )?(glucose|sugar)|post[- ]prandial (blood )?(glucose|sugar)|random (blood )?(glucose|sugar)|blood (glucose|sugar)|glucose|hba1c|hemoglobin a1c|insulin|c-peptide|fbs|ppbs)$/.test(n)) return 'pancreas';
+  if (/^(alt|ast|sgpt|sgot|sgpt \(alt\)|sgot \(ast\)|alanine aminotransferase|aspartate aminotransferase|total bilirubin|direct bilirubin|bilirubin|alkaline phosphatase|ggt|gamma gt)$/.test(n)) return 'liver';
+  if (/^(serum creatinine|creatinine|egfr|gfr|blood urea nitrogen|urea|bun|urine microalbumin)$/.test(n)) return 'kidneys';
+  if (/^(total cholesterol|cholesterol|ldl|ldl cholesterol|hdl|hdl cholesterol|triglycerides|vldl|troponin|apob|blood pressure)$/.test(n)) return 'heart';
+  if (/^(spo2|oxygen saturation|pco2|po2|fev1)$/.test(n)) return 'lungs';
+  if (/^(gastrin|h\.?\s*pylori|pepsinogen)$/.test(n)) return 'stomach';
+  if (/^(fecal calprotectin|calprotectin)$/.test(n)) return 'intestines';
+  if (/^(amylase|lipase|serum amylase|serum lipase)$/.test(n)) return 'pancreas';
   return null;
 }
 
