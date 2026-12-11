@@ -504,6 +504,9 @@ export default function Anatomy({
   const [showOrgans, setShowOrgans] = useState(true);
   const [ghost, setGhost] = useState(true);
   const [inspectionOpen,setInspectionOpen]=useState(false);
+  const [highDetailAvailable,setHighDetailAvailable]=useState(false);
+  const [highDetail,setHighDetail]=useState(false);
+  useEffect(()=>{const controller=new AbortController();fetch('/models/high-detail/manifest.json',{signal:controller.signal}).then(r=>{if(!r.ok)throw Error('No high-detail tier');return r.json()}).then(m=>{if(!controller.signal.aborted)setHighDetailAvailable(organKeys.every(k=>Number.isFinite(m[k]?.triangles)&&m[k].triangles>0&&typeof m[k].sha256==='string'))}).catch(()=>{});return()=>controller.abort()},[]);
   const [exploded, setExploded] = useState(0);
   const [section, setSection] = useState('none');
   const [sectionOffset, setSectionOffset] = useState(0);
@@ -705,6 +708,7 @@ export default function Anatomy({
 
       <details className="atlas-inspection-details" open={inspectionOpen} onToggle={e=>setInspectionOpen(e.currentTarget.open)}><summary>{hi?'निरीक्षण उपकरण':'Inspection tools'}</summary><fieldset className="immersive-controls" style={{display:'flex',flexWrap:'wrap',gap:12,alignItems:'center',border:'1px solid #234739',borderRadius:10,padding:10}}>
         <legend>{hi ? 'इमर्सिव निरीक्षण' : 'Immersive inspection'}</legend>
+        {highDetailAvailable&&<label><input type="checkbox" checked={highDetail} onChange={e=>setHighDetail(e.target.checked)}/> {hi?'उच्च विवरण':'High-detail meshes'}</label>}
         <label><input type="checkbox" checked={ghost} onChange={e=>setGhost(e.target.checked)}/> {hi ? 'अन्य अंग पारदर्शी' : 'Ghost mode'}</label>
         <label><input type="checkbox" checked={showOrgans} onChange={e=>setShowOrgans(e.target.checked)}/> {hi ? 'अंग' : 'Organs'}</label>
         <label>{hi ? 'अंगों की दूरी' : 'Exploded spacing'} <input aria-label="Exploded spacing" type="range" min={0} max={0.6} step={0.02} value={exploded} onChange={e=>setExploded(Number(e.target.value))}/></label>
@@ -848,6 +852,7 @@ export default function Anatomy({
             useGLTF.clear('/models/body.glb');
             useGLTF.clear('/models/skeleton.glb');
             useGLTF.clear('/models/vascular.glb');
+            setHighDetail(false);
             setReset((v) => v + 1);
           }}
         >
@@ -908,8 +913,8 @@ export default function Anatomy({
               {/* 4. Visceral Organs (All 8 key organs) */}
               {showOrgans && organKeys.map((k) => (
                 <OrganGeometry
-                  key={k}
-                  url={'/models/' + k + '.glb'}
+                  key={k+(highDetail?'-hd':'')}
+                  url={(highDetail?'/models/high-detail/':'/models/') + k + '.glb'}
                   organId={k}
                   color={atlasColors[k] ?? organs[k].color}
                   selected={selected}
