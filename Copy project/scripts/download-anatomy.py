@@ -1,11 +1,16 @@
 """BodyParts3D derivative preparation: preserve shared coordinates, simplify, export GLB."""
-import json, pathlib, urllib.request, concurrent.futures, hashlib
+import json, pathlib, urllib.request, concurrent.futures, hashlib, argparse
 import numpy as np
 import trimesh
 
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 CACHE=ROOT/'data'/'anatomy-source'; CACHE.mkdir(parents=True,exist_ok=True)
-OUT=ROOT/'public'/'models'; OUT.mkdir(parents=True,exist_ok=True)
+parser=argparse.ArgumentParser(description='Prepare source anatomy GLBs without changing the existing viewer assets.')
+parser.add_argument('--high-detail',action='store_true',help='Export a separate higher triangle budget tier for review')
+args=parser.parse_args()
+OUT=ROOT/'public'/'models'
+if args.high_detail: OUT=OUT/'high-detail'
+OUT.mkdir(parents=True,exist_ok=True)
 BASE='https://raw.githubusercontent.com/Kevin-Mattheus-Moerman/BodyParts3D/main/assets/BodyParts3D_data/'
 def get(url):
     return urllib.request.urlopen(urllib.request.Request(url,headers={'User-Agent':'VedaShield-Anatomy-Setup'}),timeout=120).read()
@@ -26,10 +31,12 @@ center=skin.bounds.mean(axis=0); scale=4.8/(skin.bounds[1,2]-skin.bounds[0,2])
 manifest={}
 for name,parts in groups.items():
     mesh=trimesh.util.concatenate([trimesh.load(CACHE/(id+'.stl'),force='mesh') for id in parts])
-    target=26000 if name=='body' else 18000 if name=='brain' else 9000
+    target=(110000 if name=='body' else 90000 if name=='brain' else 45000) if args.high_detail else (26000 if name=='body' else 18000 if name=='brain' else 9000)
     if len(mesh.faces)>target: mesh=mesh.simplify_quadric_decimation(face_count=target)
     mesh.vertices=(mesh.vertices-center)*scale
     mesh.apply_transform(trimesh.transformations.rotation_matrix(-np.pi/2,[1,0,0]))
+    mesh.fix_normals()
+    # Export source-derived geometry only; never fabricate vessels or tissue subdivisions.
     mesh.export(OUT/(name+'.glb'))
     manifest[name]={'files':parts,'triangles':len(mesh.faces),'center':mesh.centroid.tolist(),'sha256':hashlib.sha256((OUT/(name+'.glb')).read_bytes()).hexdigest()}
     print(f'Exported {name}: {len(mesh.faces)} triangles',flush=True)

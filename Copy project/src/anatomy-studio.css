@@ -74,3 +74,149 @@
 @media(prefers-reduced-motion:reduce){
   .anatomy .atlas-stage,.anatomy .atlas-stage *{scroll-behavior:auto}
 }
+
+/* Explicit controls for educational illumination, always above WebGL canvas. */
+.anatomy .atlas-illumination-switch {
+  position:absolute;
+  top:12px;
+  left:12px;
+  z-index:10;
+  display:flex;
+  gap:7px;
+  align-items:center;
+  border:1px solid rgba(75,218,250,.55);
+  border-radius:8px;
+  padding:9px 11px;
+  background:rgba(5,32,52,.9);
+  color:#b5f1ff;
+  font-size:11px;
+  font-weight:700;
+  box-shadow:0 0 22px rgba(22,193,242,.15);
+  backdrop-filter:blur(10px);
+  cursor:pointer;
+}
+.anatomy .atlas-illumination-switch[aria-pressed=true] {
+  background:rgba(8,64,83,.92);
+  border-color:#53d9fa;
+  box-shadow:inset 0 0 18px rgba(0,221,255,.11),0 0 15px rgba(0,196,230,.14);
+}
+.anatomy .atlas-illumination-switch:focus-visible {outline:2px solid #b5f1ff;outline-offset:3px}
+.anatomy .atlas-educational-disclaimer {
+  position:absolute;
+  bottom:60px;
+  left:12px;
+  z-index:4;
+  font-size:9px;
+  line-height:1.4;
+  letter-spacing:.07em;
+  color:#a1cad8;
+  text-shadow:0 1px 5px #03111c;
+  pointer-events:none;
+}
+@media(max-width:640px) {
+ .anatomy .atlas-illumination-switch {top:9px;left:9px;font-size:10px;padding:8px}
+ .anatomy .atlas-educational-disclaimer {bottom:68px;font-size:8px;max-width:65%}
+}
+
+/* V3: viewer-first responsive atlas */
+.anatomy .atlas-stage-v3 {height:clamp(480px,68dvh,820px)!important; min-width:0;}
+.anatomy .atlas-search-v3 {display:flex;gap:8px;align-items:center;margin:12px 0 8px;}
+.anatomy .atlas-search-v3 input {flex:1;min-width:0;min-height:44px;border:1px solid #42768b;border-radius:10px;padding:10px 12px;font-size:16px;background:#102638;color:#e8f6ff;}
+.anatomy .atlas-search-v3 button {min-height:44px;padding:8px 12px;border-radius:10px;background:#153e53;color:#e8f6ff;border:1px solid #42768b;}
+.anatomy .atlas-search-v3 button:disabled {opacity:.5;}
+.anatomy .atlas-organ-list-v3 button {min-height:44px;font-size:13px!important;}
+.anatomy .atlas-organ-list-v3 button[aria-pressed=true] {background:#ffc27b!important;color:#35200b!important;border-color:#ffc27b!important;}
+.anatomy .atlas-stage-v3 button:focus-visible,.anatomy .atlas-search-v3 input:focus-visible,.anatomy .atlas-search-v3 button:focus-visible {outline:2px solid #56d9f8;outline-offset:2px;}
+@media(max-width:640px){.anatomy .atlas-stage-v3 {height:clamp(360px,64dvh,640px)!important;min-height:0;}.anatomy .atlas-organ-list-v3 {flex-wrap:nowrap!important;overflow-x:auto;padding:4px 2px 10px;scroll-snap-type:x proximity;}.anatomy .atlas-organ-list-v3 button {flex-shrink:0;scroll-snap-align:start;}.anatomy .atlas-stage-v3 .view-presets button {min-height:44px;}.anatomy-expanded .atlas-stage-v3 {height:72dvh!important;}}
+
+/* V4 anatomical workspace selector */
+.anatomy .atlas-workspace-switch{display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:7px 0}
+.anatomy .atlas-workspace-switch button{min-height:44px;padding:10px 16px;background:#143246;color:#d0edf9;border:1px solid #376781;border-radius:10px;font-size:12px;font-weight:700;cursor:pointer}
+.anatomy .atlas-workspace-switch button[aria-pressed=true]{background:#215e72;border-color:#6bd9f7;color:#fff}
+.anatomy .atlas-workspace-switch span{color:#8dbbcf;font-size:11px}
+.anatomy .atlas-workspace-switch button:focus-visible{outline:2px solid #7be0fc;outline-offset:2px}
+.anatomy-detail-active .atlas-search-v3,.anatomy-detail-active .atlas-organ-list-v3{display:none!important}
+@media(max-width:640px){.anatomy .atlas-workspace-switch{display:grid;grid-template-columns:1fr 1fr}.anatomy .atlas-workspace-switch span{grid-column:1/-1}.anatomy .atlas-workspace-switch button{padding:10px 6px}}
+
+/* V5: reference-inspired anatomy labels never cover the 3D model. */
+.anatomy .atlas-reference-layout{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;align-items:stretch;min-width:0}
+.anatomy .atlas-reference-layout:has(.atlas-label-rail){grid-template-columns:minmax(132px,17%) minmax(0,1fr) minmax(132px,17%)}
+.anatomy .atlas-label-rail{display:flex;flex-direction:column;justify-content:center;gap:14px;min-width:0}
+.anatomy .atlas-label-card{display:flex;flex-direction:column;align-items:flex-start;gap:6px;min-width:0;min-height:64px;text-align:left;padding:12px 10px;background:linear-gradient(120deg,#132c40,#0b1e2d);border:1px solid #2d5369;border-left:3px solid #69d9ff;border-radius:9px;cursor:pointer;color:#e5f5ff}
+.anatomy .atlas-label-card strong{font-size:13px;line-height:1.2}
+.anatomy .atlas-label-card span{font-size:11px;line-height:1.45;color:#c1dbe6;overflow-wrap:anywhere}
+.anatomy .atlas-label-card:hover,.anatomy .atlas-label-card[aria-pressed=true]{background:#1d3d52;border-top-color:#72d8f5;border-bottom-color:#72d8f5;border-right-color:#72d8f5}
+.anatomy .atlas-label-card:focus-visible{outline:2px solid #80dfff;outline-offset:2px}
+.anatomy .atlas-reference-layout .atlas-stage{background:radial-gradient(ellipse at 50% 42%,#234d64 0%,#102c40 48%,#081725 100%)!important}
+@media(max-width:850px){
+ .anatomy .atlas-reference-layout:has(.atlas-label-rail){grid-template-columns:repeat(2,minmax(0,1fr))}
+ .anatomy .atlas-reference-layout .atlas-stage{grid-column:1/-1;grid-row:1}
+ .anatomy .atlas-label-rail{gap:6px;justify-content:flex-start}
+ .anatomy .atlas-label-card{padding:9px;min-height:66px}
+}
+@media(max-width:480px){
+ .anatomy .atlas-reference-layout .atlas-stage{height:clamp(360px,64dvh,620px)!important}
+ .anatomy .atlas-label-card strong{font-size:12px}
+ .anatomy .atlas-label-card span{font-size:10px}
+ .anatomy .atlas-illumination-switch{max-width:calc(100% - 65px)}
+}
+
+/* V6 clinical atlas: quiet neutral surroundings, not a sci-fi dashboard. */
+.anatomy .atlas-reference-layout .atlas-stage{background:radial-gradient(ellipse at 50% 40%,#49535c,#252d34 68%,#1d242b)!important;border-color:#56636c!important;box-shadow:none}
+.anatomy .atlas-reference-layout .atlas-stage::before,.anatomy .atlas-reference-layout .atlas-stage::after{display:none}
+.anatomy .atlas-label-card{background:#202a32;border-color:#46545e;box-shadow:none}
+.anatomy .atlas-label-card strong{color:#f1e9e3!important}
+.anatomy .atlas-label-card span{color:#c9d0d5}
+.anatomy .atlas-label-card:hover,.anatomy .atlas-label-card[aria-pressed=true]{background:#34424c;border-color:#b0bbc3}
+.anatomy .atlas-illumination-switch,.anatomy .atlas-illumination-switch[aria-pressed=true]{box-shadow:none;background:#28343d;border-color:#74838d;color:#f1f4f6}
+.anatomy .detailed-atlas-opacity select{width:100%;min-height:44px;background:#26323a;color:#f1f4f6;border:1px solid #75818a;border-radius:6px;padding:8px}
+
+/* Reference-led viewer: model first, labels outside the canvas, no fake telemetry. */
+.anatomy{min-width:0;container-type:inline-size}
+.anatomy .atlas-reference-premium{gap:12px}
+.anatomy .atlas-reference-premium .atlas-stage{background:radial-gradient(ellipse at 50% 38%,#35596b 0%,#183443 46%,#0a1c2a 85%)!important;border-color:#42677a!important}
+.anatomy .atlas-reference-premium .atlas-stage-v3{height:clamp(440px,75dvh,960px)!important}
+.anatomy .atlas-reference-premium .atlas-label-card{background:#112936;border-color:#355568;min-height:70px;padding:12px}
+.anatomy .atlas-reference-premium .atlas-label-card strong{color:#eaf7fc!important;font-size:14px}
+.anatomy .atlas-reference-premium .atlas-label-card span{color:#b6d0dc;font-size:12px}
+.anatomy .atlas-inspection-details{border:1px solid #345363;border-radius:10px;background:#122633;padding:8px 12px}
+.anatomy .atlas-inspection-details summary{cursor:pointer;min-height:32px;line-height:32px;color:#d6edf6;font-weight:600}
+.anatomy .immersive-controls label{display:flex;align-items:center;flex-wrap:wrap;gap:8px;min-height:44px;max-width:100%}
+.anatomy .immersive-controls input[type=range]{max-width:100%;accent-color:#83cde6}
+.anatomy .atlas-stage button{min-width:44px;min-height:44px}
+.anatomy .atlas-stage .atlas-illumination-switch{max-width:calc(100% - 76px)}
+@container (max-width:760px){
+ .anatomy .atlas-reference-premium:has(.atlas-label-rail){grid-template-columns:repeat(2,minmax(0,1fr))}
+ .anatomy .atlas-reference-premium .atlas-stage{grid-column:1/-1;grid-row:1}
+ .anatomy .atlas-reference-premium .atlas-label-rail{justify-content:flex-start;gap:6px}
+ .anatomy .atlas-reference-premium .atlas-label-card{min-height:64px;padding:9px}
+ .anatomy .atlas-reference-premium .atlas-stage-v3{height:clamp(340px,66dvh,680px)!important}
+ .anatomy .atlas-reference-premium .atlas-label-card strong{font-size:12px}
+ .anatomy .atlas-reference-premium .atlas-label-card span{font-size:11px}
+}
+@media(max-width:480px){
+ .anatomy{padding:8px!important;gap:8px!important}
+ .anatomy .atlas-stage .atlas-educational-disclaimer{bottom:112px}
+ .anatomy .atlas-stage .atlas-illumination-switch{font-size:10px}
+}
+
+/* VIBRANT_LOCAL_V1 */
+.anatomy .atlas-reference-premium .atlas-stage{background:radial-gradient(ellipse at 50% 40%,#224b67,#0c2338 54%,#040c19 100%)!important;box-shadow:inset 0 0 65px #1a749b33!important}
+.anatomy .atlas-reference-premium .atlas-label-card strong{color:var(--organ-color,#eafaff)!important}
+.anatomy .atlas-reference-premium .atlas-label-card{border-left-width:4px;background:linear-gradient(120deg,#19364b,#0a192a);color:#eafaff}
+.anatomy .atlas-vibrant-systems,.anatomy .atlas-vibrant-actions{display:flex;gap:8px;overflow-x:auto;min-width:0;padding:4px 2px 8px;scrollbar-width:thin}
+.anatomy .atlas-vibrant-systems button,.anatomy .atlas-vibrant-actions button{flex:0 0 auto;min-height:44px;border:1px solid #416f91;border-radius:22px;padding:8px 16px;color:#d7edff;background:#102c42;font-weight:600;cursor:pointer}
+.anatomy .atlas-vibrant-systems button[aria-pressed=true],.anatomy .atlas-vibrant-actions button[aria-pressed=true]{background:linear-gradient(110deg,#145f8c,#5148a6);border-color:#77e2ff;box-shadow:0 0 12px #43c8ff44;color:white}
+.anatomy .atlas-live-hotspot{display:flex;align-items:center;gap:6px;white-space:nowrap;border:1px solid var(--hotspot);background:#06182de8;color:#f2faff;padding:7px 10px;border-radius:20px;font-size:11px;box-shadow:0 0 10px var(--hotspot);cursor:pointer;min-height:44px}
+.anatomy .atlas-hotspot-dot{width:9px;height:9px;background:var(--hotspot);border-radius:50%;flex-shrink:0}
+.anatomy .atlas-motion-notice{color:#b7d6e7;font-size:12px}
+@container(max-width:520px){.anatomy .atlas-live-hotspot{padding:4px 7px;font-size:10px}.anatomy .atlas-reference-premium .atlas-stage-v3{height:clamp(390px,70dvh,720px)!important}}
+
+.anatomy .atlas-reference-premium .atlas-stage{background:radial-gradient(ellipse at 50% 40%,#15394b,#040d14 75%)!important}
+.lab-hud{background:#071d2be8;border:1px solid #35657b;border-radius:12px;padding:12px;color:#d8f5ff;max-height:420px;overflow:auto}
+.lab-hud summary{cursor:pointer;font-weight:700;color:#80eaff}.lab-actions{display:flex;gap:8px;margin:10px 0}.lab-hud label{display:block;margin:8px 0}.lab-hud button{background:#102f43;color:#e4f9ff;border:1px solid #40768c;border-radius:8px;padding:8px;min-height:44px}.lab-row{display:flex;flex-direction:column;width:100%;text-align:left;margin:5px 0}.lab-row small,.lab-hud small{color:#b4cbd7;overflow-wrap:anywhere}.lab-callout{background:#071b2bee;border:1px solid #79eaff;border-radius:8px;padding:8px;color:white;max-width:180px;font-size:12px;pointer-events:none}.lab-callout small{display:block;color:#b4e6ef}.atlas-layer-slider{display:flex;align-items:center;gap:8px;color:#b9e9fa;flex-wrap:wrap}.atlas-layer-slider input{accent-color:#66e8ff}
+
+.lab-hud textarea,.lab-hud input:not([type=checkbox]){max-width:100%;background:#0b2435;color:#eafaff;border:1px solid #406b80;border-radius:6px;padding:8px}.lab-hud textarea{display:block;width:100%;box-sizing:border-box}.lab-review{padding:8px;border-bottom:1px solid #345363}.lab-review small{display:block}.lab-hud button:disabled{opacity:.45;cursor:not-allowed}
+
+.anatomy .atlas-reference-premium .atlas-stage{background:linear-gradient(#4d8ba510 1px,transparent 1px),linear-gradient(90deg,#4d8ba510 1px,transparent 1px),radial-gradient(ellipse at center,#15394b,#080e17 75%)!important;background-size:32px 32px,32px 32px,100% 100%!important}
+.atlas-cam-hud{position:absolute;top:10px;left:10px;color:#9be9ff;font-size:11px;pointer-events:none;border:1px solid #42778c;padding:6px;z-index:5}.atlas-zoom-hud{position:absolute;right:12px;top:52px;z-index:30;display:flex;flex-direction:column;gap:6px}.atlas-zoom-hud button{background:#102d43;color:#dffaff;border:1px solid #5bb9d6;border-radius:8px;font-size:24px;cursor:pointer}.atlas-stage canvas{touch-action:none}
