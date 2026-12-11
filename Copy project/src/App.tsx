@@ -145,6 +145,7 @@ export default function App(){
   const [page,setPage]=useState<Page>('overview');
   const [profiles,setProfiles]=useState<Profile[]>([]);
   const [active,setActive]=useState('');
+  const [timelineDate,setTimelineDate]=useState('');
   const [reports,setReports]=useState<Report[]>([]);
   const [report,setReport]=useState<Report|null>(null);
   const [diabetesRecords,setDiabetesRecords]=useState<DiabetesRecord[]>([]);
@@ -199,6 +200,9 @@ export default function App(){
     let alive=true;
     setReports([]);
     setReport(null);
+    setDiabetesRecords([]);
+    setShowOrganModal(false);
+    setTimelineDate('');
     setSelected(null);
     setShare(false);
     setLoading(Boolean(active));
@@ -208,6 +212,13 @@ export default function App(){
     }
     return()=>{alive=false};
   },[active]);
+
+  function switchProfile(id:string){
+    if(id===active)return;
+    setReports([]); setReport(null); setDiabetesRecords([]); setSelected(null);
+    setShowOrganModal(false); setShare(false); setTimelineDate(''); setInitialScanText('');
+    setLoading(Boolean(id)); setActive(id);
+  }
 
   function navigate(p:Page){
     setPage(p);
@@ -226,7 +237,7 @@ export default function App(){
   async function reloadProfiles(){
     const p=await api.profiles();
     setProfiles(p);
-    if(!p.some(x=>x.id===active))setActive(p[0]?.id||'');
+    if(!p.some(x=>x.id===active))switchProfile(p[0]?.id||'');
   }
 
   function handleSelectOrgan(org:string|null){
@@ -251,12 +262,17 @@ export default function App(){
 
   const rows=reports[0]?.rows||[];
   const discuss=rows.filter(r=>['high','low'].includes(rangeStatus(r))).length;
-  const currentRows=page==='detail'?report?.rows||[]:rows;
+  const timelineReports=reports.filter(r=>r.verified && r.type==='lab').sort((a,b)=>a.date.localeCompare(b.date));
+  const timelineDates=[...new Set(timelineReports.map(r=>r.date))];
+  const snapshot=timelineDate?timelineReports.filter(r=>r.date===timelineDate):[];
+  const currentRows=page==='detail'?report?.rows||[]:timelineDate?snapshot.flatMap(r=>r.rows):rows;
   const highlighted=[...new Set(currentRows.filter(r=>['high','low'].includes(rangeStatus(r))).map(r=>organFor(r.name)).filter(Boolean))] as string[];
 
   const viewer=(
     <Suspense fallback={<div className="empty">{hi?'3D एटलस लोड हो रहा है…':'Loading the anatomy explorer…'}</div>}>
+      {page!=='detail' && timelineDates.length>0 && <div className="timeline-controls" style={{padding:12,display:'flex',flexWrap:'wrap',gap:10,alignItems:'center'}}><label>{hi?'रिपोर्ट की तारीख':'Report date'} <select value={timelineDate} onChange={e=>setTimelineDate(e.target.value)}><option value="">{hi?'नवीनतम':'Latest'}</option>{timelineDates.map(d=><option key={d} value={d}>{d}</option>)}</select></label>{timelineDates.length>1 && <input type="range" aria-label="Report timeline" min={0} max={timelineDates.length-1} value={timelineDate?Math.max(0,timelineDates.indexOf(timelineDate)):timelineDates.length-1} onChange={e=>setTimelineDate(timelineDates[Number(e.target.value)])}/>}</div>}
       <Anatomy
+        key={active}
         hi={hi}
         selected={selected}
         onSelect={handleSelectOrgan}
@@ -363,7 +379,7 @@ export default function App(){
               <span className="live-dot"/>
               <span>{t.profile}</span>
               <label className="sr-only" htmlFor="active-profile">Active family profile</label>
-              <select id="active-profile" value={active} onChange={e=>{setActive(e.target.value);navigate('overview')}}>
+              <select id="active-profile" value={active} onChange={e=>{switchProfile(e.target.value);navigate('overview')}}>
                 {profiles.map(p=><option key={p.id} value={p.id}>{p.name} · {p.relationship}</option>)}
               </select>
             </div>
@@ -844,7 +860,7 @@ export default function App(){
                     <span className="tag">{p.relationship}</span>
                     <h2>{p.name}</h2>
                     <p>{p.dob?new Date(p.dob+'T12:00:00').toLocaleDateString(hi?'hi-IN':'en-IN'):'Birth date not added'}{p.bloodGroup?' · '+p.bloodGroup:''}</p>
-                    <button className={active===p.id?'secondary full':'primary full'} onClick={()=>{setActive(p.id);navigate('overview')}}>
+                    <button className={active===p.id?'secondary full':'primary full'} onClick={()=>{switchProfile(p.id);navigate('overview')}}>
                       {active===p.id?'Viewing this profile':'View health records'}<ArrowRight size={15}/>
                     </button>
                     <div className="row between">
@@ -1018,7 +1034,7 @@ export default function App(){
 
       {share&&report&&profile&&(
         <Modal title={t.summary} onClose={()=>setShare(false)}>
-          <Summary key={report.id+hi} hi={hi} report={report} profile={profile}/>
+          <Summary key={active+report.id+hi} hi={hi} report={report} profile={profile}/>
         </Modal>
       )}
 
