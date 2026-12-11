@@ -235,8 +235,8 @@ function OrganGeometry({
         const material = o.material as MeshPhongMaterial;
         o.visible = !hidden.has(id) && (!isolate || active);
         material.color.set(color);
-        material.emissive.set(color);
-        material.emissiveIntensity = active ? 0.32 : highlighted ? 0.24 : illuminated ? 0.18 : 0.10;
+        material.emissive.set(highlighted ? '#e6a132' : color);
+        material.emissiveIntensity = highlighted ? 0.24 : active ? 0.32 : illuminated ? 0.18 : 0.10;
         const alpha = ghost && selected && !active ? 0.13 : opacity;
         material.opacity = alpha;
         material.transparent = alpha < 1;
@@ -839,7 +839,8 @@ export default function Anatomy({
             camera={{ position: [0, 0, 9], fov: 36, near: 0.005, far: 100 }}
             dpr={[1, 1.25]}
             frameloop={rotating ? 'always' : 'demand'}
-            gl={{ alpha: true, antialias: true, powerPreference: 'high-performance', localClippingEnabled: true }}
+            gl={{ alpha: true, antialias: true, powerPreference: 'high-performance' }}
+            onCreated={({gl})=>{gl.localClippingEnabled=true}}
             onPointerMissed={() => {
               onSelect(null);
               setIsolate(false);
