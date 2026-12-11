@@ -20,6 +20,7 @@ import {
   Group,
   MeshPhongMaterial,
   FrontSide,
+  Plane,
 } from 'three';
 import type { OrbitControls as OrbitControlsType } from 'three-stdlib';
 import {
@@ -192,6 +193,9 @@ function OrganGeometry({
   onBounds,
   highlighted = false,
   illuminated = true,
+  ghost = false,
+  exploded = 0,
+  clipping,
 }: {
   url: string;
   color: string;
@@ -204,6 +208,9 @@ function OrganGeometry({
   onBounds?: (id: string, bounds: Bounds) => void;
   highlighted?: boolean;
   illuminated?: boolean;
+  ghost?: boolean;
+  exploded?: number;
+  clipping: Plane[];
 }) {
   const { scene } = useGLTF(url);
   const meshRef = useRef<Group>(null);
@@ -230,13 +237,16 @@ function OrganGeometry({
         material.color.set(color);
         material.emissive.set(color);
         material.emissiveIntensity = active ? 0.32 : highlighted ? 0.24 : illuminated ? 0.18 : 0.10;
-        material.opacity = opacity;
-        material.transparent = opacity < 1;
-        material.depthWrite = opacity >= 0.95;
+        const alpha = ghost && selected && !active ? 0.13 : opacity;
+        material.opacity = alpha;
+        material.transparent = alpha < 1;
+        material.depthWrite = alpha >= 0.95;
+        material.clippingPlanes = clipping;
+        material.needsUpdate = true;
       }
     });
     invalidate();
-  }, [copy, selected, color, opacity, hidden, isolate, highlighted, illuminated, invalidate]);
+  }, [copy, selected, color, opacity, hidden, isolate, highlighted, illuminated, ghost, clipping, invalidate]);
 
   useEffect(() => {
     if (organId && onBounds) {
@@ -252,6 +262,14 @@ function OrganGeometry({
       });
     };
   }, [copy, organId, onBounds]);
+
+  useEffect(() => {
+    const center = new Box3().setFromObject(copy).getCenter(new Vector3()).sub(copy.position);
+    const radial = new Vector3(center.x, center.y - 0.9, center.z);
+    if (radial.lengthSq() > 0.000001) radial.normalize();
+    copy.position.copy(radial.multiplyScalar(exploded));
+    invalidate();
+  }, [copy, exploded, invalidate]);
 
   // Preserve anatomical registration; avoid scaling off-origin meshes during selection.
 
@@ -419,13 +437,27 @@ function CameraRig({ view, controls }: { view: View; controls: React.RefObject<O
     else if (view.direction === 'abdomen') direction = new Vector3(0, 0.05, 0.65);
     else if (view.direction === 'head') direction = new Vector3(0, 0.1, 0.6);
 
-    c.target.copy(center);
-    camera.position.copy(center).addScaledVector(direction, distance);
+    const destination = center.clone().addScaledVector(direction.normalize(), distance);
+    const startPosition = camera.position.clone();
+    const startTarget = c.target.clone();
     camera.near = 0.005;
     camera.far = 100;
     camera.updateProjectionMatrix();
-    c.update();
-    invalidate();
+    let frame = 0;
+    const start = performance.now();
+    const duration = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 550;
+    const stop = () => cancelAnimationFrame(frame);
+    const tick = (now: number) => {
+      const t = duration ? Math.min(1, (now - start) / duration) : 1;
+      const eased = t * t * (3 - 2 * t);
+      camera.position.lerpVectors(startPosition, destination, eased);
+      c.target.lerpVectors(startTarget, center, eased);
+      c.update(); invalidate();
+      if (t < 1) frame = requestAnimationFrame(tick);
+    };
+    c.addEventListener('start', stop);
+    frame = requestAnimationFrame(tick);
+    return () => { stop(); c.removeEventListener('start', stop); };
   }, [camera, controls, invalidate, size.width, size.height, view]);
 
   return null;
@@ -454,6 +486,12 @@ export default function Anatomy({
   const [showSkeleton, setShowSkeleton] = useState(true);
   const [showVascular, setShowVascular] = useState(false);
   const [showSkin, setShowSkin] = useState(true);
+  const [showOrgans, setShowOrgans] = useState(true);
+  const [ghost, setGhost] = useState(true);
+  const [exploded, setExploded] = useState(0);
+  const [section, setSection] = useState('none');
+  const [sectionOffset, setSectionOffset] = useState(0);
+  const clipping = useMemo(() => section === 'none' ? [] : [new Plane(new Vector3(section === 'sagittal' ? 1 : 0, section === 'transverse' ? 1 : 0, section === 'coronal' ? 1 : 0), -sectionOffset)], [section, sectionOffset]);
   const [opacity, setOpacity] = useState(0.13);
   const [illuminated, setIlluminated] = useState(true);
   const [organSearch, setOrganSearch] = useState('');
@@ -540,6 +578,8 @@ export default function Anatomy({
     setShowSkeleton(true);
     setShowVascular(false);
     setShowSkin(true);
+    setShowOrgans(true); setGhost(true); setExploded(0); setSection('none'); setSectionOffset(0);
+    onSelect(null);
     setView({ bounds: whole, direction: 'front', revision: Date.now() });
   }
 
@@ -647,6 +687,14 @@ export default function Anatomy({
         </div>
       </div>
 
+      <fieldset className="immersive-controls" style={{display:'flex',flexWrap:'wrap',gap:12,alignItems:'center',border:'1px solid #234739',borderRadius:10,padding:10}}>
+        <legend>{hi ? 'इमर्सिव निरीक्षण' : 'Immersive inspection'}</legend>
+        <label><input type="checkbox" checked={ghost} onChange={e=>setGhost(e.target.checked)}/> {hi ? 'अन्य अंग पारदर्शी' : 'Ghost mode'}</label>
+        <label><input type="checkbox" checked={showOrgans} onChange={e=>setShowOrgans(e.target.checked)}/> {hi ? 'अंग' : 'Organs'}</label>
+        <label>{hi ? 'अंगों की दूरी' : 'Exploded spacing'} <input aria-label="Exploded spacing" type="range" min={0} max={0.6} step={0.02} value={exploded} onChange={e=>setExploded(Number(e.target.value))}/></label>
+        <label>{hi ? 'कटाव' : 'Organ section'} <select value={section} onChange={e=>{setSection(e.target.value);setSectionOffset(e.target.value==='transverse'?0.9:0)}}><option value="none">{hi?'बंद':'Off'}</option><option value="sagittal">Sagittal</option><option value="coronal">Coronal</option><option value="transverse">Transverse</option></select></label>
+        {section !== 'none' && <label>{hi?'कटाव स्थिति':'Section position'} <input type="range" aria-label="Section position" min={section==='transverse'?-2.5:-0.8} max={section==='transverse'?2.5:0.8} step={0.02} value={sectionOffset} onChange={e=>setSectionOffset(Number(e.target.value))}/></label>}
+      </fieldset>
       {/* Layer Visibility Toggles (Ribs, Vessels, Organs, Skin) */}
       <div
         style={{
@@ -791,7 +839,7 @@ export default function Anatomy({
             camera={{ position: [0, 0, 9], fov: 36, near: 0.005, far: 100 }}
             dpr={[1, 1.25]}
             frameloop={rotating ? 'always' : 'demand'}
-            gl={{ alpha: true, antialias: true, powerPreference: 'high-performance' }}
+            gl={{ alpha: true, antialias: true, powerPreference: 'high-performance', localClippingEnabled: true }}
             onPointerMissed={() => {
               onSelect(null);
               setIsolate(false);
@@ -841,7 +889,7 @@ export default function Anatomy({
               />
 
               {/* 4. Visceral Organs (All 8 key organs) */}
-              {organKeys.map((k) => (
+              {showOrgans && organKeys.map((k) => (
                 <OrganGeometry
                   key={k}
                   url={'/models/' + k + '.glb'}
@@ -852,6 +900,9 @@ export default function Anatomy({
                   isolate={isolate}
                   onSelect={chooseOrgan}
                   onBounds={rememberBounds}
+                  ghost={ghost}
+                  exploded={exploded}
+                  clipping={clipping}
                   highlighted={highlighted.includes(k)}
                   illuminated={illuminated}
                 />
