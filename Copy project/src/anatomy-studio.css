@@ -170,3 +170,32 @@
 .anatomy .atlas-label-card:hover,.anatomy .atlas-label-card[aria-pressed=true]{background:#34424c;border-color:#b0bbc3}
 .anatomy .atlas-illumination-switch,.anatomy .atlas-illumination-switch[aria-pressed=true]{box-shadow:none;background:#28343d;border-color:#74838d;color:#f1f4f6}
 .anatomy .detailed-atlas-opacity select{width:100%;min-height:44px;background:#26323a;color:#f1f4f6;border:1px solid #75818a;border-radius:6px;padding:8px}
+
+/* Reference-led viewer: model first, labels outside the canvas, no fake telemetry. */
+.anatomy{min-width:0;container-type:inline-size}
+.anatomy .atlas-reference-premium{gap:12px}
+.anatomy .atlas-reference-premium .atlas-stage{background:radial-gradient(ellipse at 50% 38%,#35596b 0%,#183443 46%,#0a1c2a 85%)!important;border-color:#42677a!important}
+.anatomy .atlas-reference-premium .atlas-stage-v3{height:clamp(440px,75dvh,960px)!important}
+.anatomy .atlas-reference-premium .atlas-label-card{background:#112936;border-color:#355568;min-height:70px;padding:12px}
+.anatomy .atlas-reference-premium .atlas-label-card strong{color:#eaf7fc!important;font-size:14px}
+.anatomy .atlas-reference-premium .atlas-label-card span{color:#b6d0dc;font-size:12px}
+.anatomy .atlas-inspection-details{border:1px solid #345363;border-radius:10px;background:#122633;padding:8px 12px}
+.anatomy .atlas-inspection-details summary{cursor:pointer;min-height:32px;line-height:32px;color:#d6edf6;font-weight:600}
+.anatomy .immersive-controls label{display:flex;align-items:center;flex-wrap:wrap;gap:8px;min-height:44px;max-width:100%}
+.anatomy .immersive-controls input[type=range]{max-width:100%;accent-color:#83cde6}
+.anatomy .atlas-stage button{min-width:44px;min-height:44px}
+.anatomy .atlas-stage .atlas-illumination-switch{max-width:calc(100% - 76px)}
+@container (max-width:760px){
+ .anatomy .atlas-reference-premium:has(.atlas-label-rail){grid-template-columns:repeat(2,minmax(0,1fr))}
+ .anatomy .atlas-reference-premium .atlas-stage{grid-column:1/-1;grid-row:1}
+ .anatomy .atlas-reference-premium .atlas-label-rail{justify-content:flex-start;gap:6px}
+ .anatomy .atlas-reference-premium .atlas-label-card{min-height:64px;padding:9px}
+ .anatomy .atlas-reference-premium .atlas-stage-v3{height:clamp(340px,66dvh,680px)!important}
+ .anatomy .atlas-reference-premium .atlas-label-card strong{font-size:12px}
+ .anatomy .atlas-reference-premium .atlas-label-card span{font-size:11px}
+}
+@media(max-width:480px){
+ .anatomy{padding:8px!important;gap:8px!important}
+ .anatomy .atlas-stage .atlas-educational-disclaimer{bottom:112px}
+ .anatomy .atlas-stage .atlas-illumination-switch{font-size:10px}
+}
