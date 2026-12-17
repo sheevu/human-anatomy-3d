@@ -19,6 +19,7 @@ import { AuthModal } from './components/auth/AuthModal';
 import { RecordsPage } from './components/pages/RecordsPage';
 import { MedsSafetyPage } from './components/pages/MedsSafetyPage';
 import { SettingsPage } from './components/pages/SettingsPage';
+import { DashboardPage } from './components/pages/DashboardPage';
 import {
   Activity,
   ArrowLeft,
@@ -30,6 +31,7 @@ import {
   FileUp,
   Globe,
   Layers,
+  LayoutDashboard,
   List,
   PanelRightClose,
   PanelRightOpen,
@@ -85,7 +87,7 @@ export default function App() {
 
   const [activeBottomPill, setActiveBottomPill] = useState<BottomSystemPill>('all');
   const [telemetryOpen, setTelemetryOpen] = useState(true);
-  const [viewPage, setViewPage] = useState<'upload' | 'explorer' | 'records' | 'meds' | 'settings'>('upload');
+  const [viewPage, setViewPage] = useState<'upload' | 'dashboard' | 'explorer' | 'records' | 'meds' | 'settings'>('upload');
   const [authOpen, setAuthOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const setCustomLabReport = useHealthExplorerStore((s) => s.setCustomLabReport);
@@ -118,6 +120,7 @@ export default function App() {
     <nav className="fixed bottom-0 inset-x-0 z-40 bg-[#0A111C]/95 backdrop-blur-md border-t border-slate-800/90 px-2 py-1.5 flex items-center justify-around sm:justify-center sm:gap-4">
       {[
         { id: 'upload' as const, label: language === 'hi' ? 'अपलोड' : 'Upload', icon: FileUp },
+        { id: 'dashboard' as const, label: language === 'hi' ? 'डैशबोर्ड' : 'Dashboard', icon: LayoutDashboard },
         { id: 'explorer' as const, label: language === 'hi' ? '3D ट्विन' : '3D Twin', icon: Box },
         { id: 'records' as const, label: language === 'hi' ? 'रिकॉर्ड' : 'Records', icon: Users },
         { id: 'meds' as const, label: language === 'hi' ? 'दवाइयां' : 'Meds', icon: Pill },
@@ -160,6 +163,21 @@ export default function App() {
           onLoginWithGoogle={() => setAuthOpen(false)}
         />
       </>
+    );
+  }
+
+  if (viewPage === 'dashboard') {
+    return (
+      <div className="h-screen w-screen overflow-y-auto bg-[#080E17]">
+        <DashboardPage
+          onOpenExplorer={(organId) => {
+            if (organId) selectOrgan(organId);
+            setViewPage('explorer');
+          }}
+          onOpenUpload={() => setViewPage('upload')}
+        />
+        {renderMobileNav()}
+      </div>
     );
   }
 
