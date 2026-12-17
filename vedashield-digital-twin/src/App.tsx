@@ -91,18 +91,6 @@ export default function App() {
     ).slice(0, 6);
   }, [searchQuery]);
 
-  if (viewPage === 'upload') {
-    return (
-      <ReportUploadLanding
-        onLaunchExplorer={(rows) => {
-          setCustomLabReport(rows);
-          resetCameraAndView();
-          setViewPage('explorer');
-        }}
-      />
-    );
-  }
-
   const profileReports = useMemo(
     () =>
       [...SAMPLE_HEALTH_REPORTS, ...customReports]
@@ -115,6 +103,18 @@ export default function App() {
     () => resolveHealthGraph(profileReports, timelineIndex),
     [profileReports, timelineIndex]
   );
+
+  if (viewPage === 'upload') {
+    return (
+      <ReportUploadLanding
+        onLaunchExplorer={(rows) => {
+          setCustomLabReport(rows);
+          resetCameraAndView();
+          setViewPage('explorer');
+        }}
+      />
+    );
+  }
 
   const activeReport =
     profileReports[Math.min(Math.max(timelineIndex, 0), Math.max(0, profileReports.length - 1))] ||
