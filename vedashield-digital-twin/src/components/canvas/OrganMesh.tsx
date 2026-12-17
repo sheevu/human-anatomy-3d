@@ -264,8 +264,14 @@ function RealGlbOrgan({
     }
 
     if (organId === 'heart') {
-      const beat = 1 + Math.max(0, Math.sin(t * 7.2)) * 0.025;
+      const beat = 1 + Math.max(0, Math.sin(t * 7.2)) * 0.028;
       groupRef.current.scale.set(beat, beat, beat);
+    } else if (organId === 'right_lung' || organId === 'left_lung') {
+      const breath = 1 + Math.sin(t * 1.4) * 0.022;
+      groupRef.current.scale.set(breath, 1 + (breath - 1) * 0.6, breath);
+    } else if (organId === 'stomach' || organId === 'large_intestine') {
+      const peristalsis = 1 + Math.sin(t * 2.1 + (organId === 'stomach' ? 0 : 1.5)) * 0.014;
+      groupRef.current.scale.set(peristalsis, 1, peristalsis);
     }
   });
 

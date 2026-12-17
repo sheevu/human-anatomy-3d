@@ -33,9 +33,18 @@ interface HealthExplorerState {
   accessibleIndexOpen: boolean;
   labReportRows: LabReportJsonRow[];
   selectedBiomarkerId: string | null;
+  hiddenOrgans: OrganId[];
+  isolateMode: boolean;
+  animationsEnabled: boolean;
+  quizOpen: boolean;
 
   setLanguage: (lang: 'en' | 'hi') => void;
   selectOrgan: (id: OrganId | null) => void;
+  hideSelectedOrgan: () => void;
+  undoHideOrgan: () => void;
+  setIsolateMode: (val: boolean) => void;
+  setAnimationsEnabled: (val: boolean) => void;
+  setQuizOpen: (val: boolean) => void;
   selectBiomarker: (row: EvaluatedBiomarkerRow | null) => void;
   loadSampleLabReport: () => void;
   setCustomLabReport: (rows: LabReportJsonRow[]) => void;
@@ -84,8 +93,34 @@ export const useHealthExplorerStore = create<HealthExplorerState>((set) => ({
   accessibleIndexOpen: false,
   labReportRows: SAMPLE_VERIFIED_LAB_REPORT,
   selectedBiomarkerId: null,
+  hiddenOrgans: [],
+  isolateMode: false,
+  animationsEnabled: true,
+  quizOpen: false,
 
   setLanguage: (language) => set({ language }),
+
+  hideSelectedOrgan: () =>
+    set((s) =>
+      s.selectedOrganId && !s.hiddenOrgans.includes(s.selectedOrganId)
+        ? {
+            hiddenOrgans: [...s.hiddenOrgans, s.selectedOrganId],
+            selectedOrganId: null,
+            ghostMode: false,
+          }
+        : s
+    ),
+
+  undoHideOrgan: () =>
+    set((s) => ({
+      hiddenOrgans: s.hiddenOrgans.slice(0, -1),
+    })),
+
+  setIsolateMode: (isolateMode) => set({ isolateMode }),
+
+  setAnimationsEnabled: (animationsEnabled) => set({ animationsEnabled }),
+
+  setQuizOpen: (quizOpen) => set({ quizOpen }),
 
   selectOrgan: (id) =>
     set({

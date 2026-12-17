@@ -14,11 +14,14 @@ import { useHealthExplorerStore, ViewMode } from './store/useHealthExplorerStore
 import { AnatomyScene } from './components/canvas/AnatomyScene';
 import { TelemetryPanel } from './components/hud/TelemetryPanel';
 import { ReportUploadLanding } from './components/landing/ReportUploadLanding';
+import { AnatomyQuizModal } from './components/hud/AnatomyQuizModal';
 import {
   Activity,
   ArrowLeft,
+  Award,
   Calendar,
   Eye,
+  EyeOff,
   Globe,
   Layers,
   List,
@@ -26,9 +29,12 @@ import {
   PanelRightOpen,
   RotateCcw,
   Scissors,
+  Search,
   ShieldCheck,
   Sparkles,
   Tag,
+  Target,
+  Undo2,
   X,
 } from 'lucide-react';
 
@@ -47,8 +53,15 @@ export default function App() {
     customReports,
     showCallouts,
     accessibleIndexOpen,
+    hiddenOrgans,
+    isolateMode,
+    quizOpen,
     setLanguage,
     selectOrgan,
+    hideSelectedOrgan,
+    undoHideOrgan,
+    setIsolateMode,
+    setQuizOpen,
     setRegionPreset,
     setViewMode,
     setExplodeFactor,
@@ -64,7 +77,19 @@ export default function App() {
   const [activeBottomPill, setActiveBottomPill] = useState<BottomSystemPill>('all');
   const [telemetryOpen, setTelemetryOpen] = useState(true);
   const [viewPage, setViewPage] = useState<'upload' | 'explorer'>('upload');
+  const [searchQuery, setSearchQuery] = useState('');
   const setCustomLabReport = useHealthExplorerStore((s) => s.setCustomLabReport);
+
+  const searchMatches = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return [];
+    return ORGAN_LIST.filter(
+      (o) =>
+        o.nameEn.toLowerCase().includes(q) ||
+        o.nameHi.toLowerCase().includes(q) ||
+        o.scientificName.toLowerCase().includes(q)
+    ).slice(0, 6);
+  }, [searchQuery]);
 
   if (viewPage === 'upload') {
     return (
@@ -211,14 +236,47 @@ export default function App() {
             telemetryOpen ? 'lg:col-span-8 xl:col-span-9' : 'lg:col-span-12'
           } relative rounded-2xl border border-cyan-400/25 bg-[#091522]/85 shadow-[0_0_45px_rgba(56,189,248,0.12)] overflow-hidden flex flex-col min-h-[500px] lg:min-h-0`}
         >
-          {/* Inside-Frame Top Bar: ANATOMY EXPLORER + 4 Exploration Modes */}
+          {/* Inside-Frame Top Bar: ANATOMY EXPLORER + Search + Exploration Modes + Hide/Isolate/Quiz */}
           <div className="absolute top-3 left-3 right-3 z-20 flex flex-wrap items-center justify-between gap-2 pointer-events-none">
-            <div className="px-3 py-1 rounded-xl bg-[#09192b]/80 border border-cyan-400/25 backdrop-blur-md text-[11px] font-bold tracking-widest uppercase text-cyan-100 flex items-center gap-2 pointer-events-auto">
-              <Activity className="w-3.5 h-3.5 text-cyan-300" />
-              <span>ANATOMY EXPLORER</span>
+            <div className="flex items-center gap-2 pointer-events-auto">
+              <div className="px-3 py-1 rounded-xl bg-[#09192b]/80 border border-cyan-400/25 backdrop-blur-md text-[11px] font-bold tracking-widest uppercase text-cyan-100 flex items-center gap-2">
+                <Activity className="w-3.5 h-3.5 text-cyan-300" />
+                <span className="hidden sm:inline">ANATOMY EXPLORER</span>
+              </div>
+
+              {/* Intelligent Structure Search */}
+              <div className="relative">
+                <div className="flex items-center bg-[#09192b]/85 border border-cyan-400/30 rounded-xl px-2.5 py-1 backdrop-blur-md">
+                  <Search className="w-3.5 h-3.5 text-cyan-300 mr-1.5" />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Search organ..."
+                    className="bg-transparent text-[11px] text-white placeholder-slate-400 focus:outline-none w-28 sm:w-36"
+                  />
+                </div>
+                {searchMatches.length > 0 && (
+                  <div className="absolute left-0 top-full mt-1 w-56 glass-panel rounded-xl border border-cyan-400/40 p-1 shadow-2xl z-40">
+                    {searchMatches.map((m) => (
+                      <button
+                        key={m.id}
+                        onClick={() => {
+                          selectOrgan(m.id);
+                          setSearchQuery('');
+                        }}
+                        className="w-full text-left px-2.5 py-1.5 rounded-lg text-[11px] text-slate-200 hover:bg-cyan-500/20 hover:text-white flex items-center justify-between"
+                      >
+                        <span>{language === 'hi' ? m.nameHi : m.nameEn}</span>
+                        <span className="text-[9px] font-mono text-cyan-300">{m.cavity}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
 
-            <div className="glass-panel rounded-full px-2 py-1 flex items-center gap-1 pointer-events-auto">
+            <div className="glass-panel rounded-full px-2 py-1 flex items-center gap-1 pointer-events-auto flex-wrap">
               {(
                 [
                   { id: 'assembled', label: 'Assembled', icon: Eye },
@@ -232,17 +290,51 @@ export default function App() {
                   <button
                     key={m.id}
                     onClick={() => setViewMode(m.id)}
-                    className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold flex items-center gap-1 transition-all ${
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold flex items-center gap-1 transition-all ${
                       viewMode === m.id
                         ? 'bg-cyan-400 text-slate-950 shadow-[0_0_12px_rgba(56,189,248,0.5)]'
                         : 'text-slate-300 hover:text-white hover:bg-slate-800'
                     }`}
                   >
                     <Icon className="w-3 h-3" />
-                    <span className="hidden sm:inline">{m.label}</span>
+                    <span className="hidden md:inline">{m.label}</span>
                   </button>
                 );
               })}
+              <button
+                onClick={() => setIsolateMode(!isolateMode)}
+                className={`px-2 py-0.5 rounded-full text-[10px] font-bold flex items-center gap-1 ${
+                  isolateMode ? 'bg-cyan-400 text-slate-950' : 'text-slate-300 hover:text-white'
+                }`}
+                title="Isolate Selected Organ"
+              >
+                <Target className="w-3 h-3" />
+                <span className="hidden xl:inline">Isolate</span>
+              </button>
+              <button
+                onClick={hideSelectedOrgan}
+                disabled={!selectedOrganId}
+                className="px-2 py-0.5 rounded-full text-[10px] font-bold flex items-center gap-1 text-slate-300 hover:text-white disabled:opacity-40"
+                title="Hide Selected Organ"
+              >
+                <EyeOff className="w-3 h-3" />
+              </button>
+              <button
+                onClick={undoHideOrgan}
+                disabled={hiddenOrgans.length === 0}
+                className="px-2 py-0.5 rounded-full text-[10px] font-bold flex items-center gap-1 text-amber-300 disabled:opacity-40"
+                title="Undo Hide"
+              >
+                <Undo2 className="w-3 h-3" />
+              </button>
+              <button
+                onClick={() => setQuizOpen(true)}
+                className="px-2 py-0.5 rounded-full text-[10px] font-bold flex items-center gap-1 text-emerald-300 hover:bg-emerald-500/20"
+                title="Open 3D Anatomy Quiz"
+              >
+                <Award className="w-3 h-3" />
+                <span className="hidden xl:inline">Quiz</span>
+              </button>
               <button
                 onClick={() => setShowCallouts(!showCallouts)}
                 className={`px-2 py-0.5 rounded-full text-[10px] font-bold flex items-center gap-1 ${
@@ -250,7 +342,7 @@ export default function App() {
                 }`}
               >
                 <Tag className="w-3 h-3" />
-                <span>Labels</span>
+                <span className="hidden sm:inline">Labels</span>
               </button>
             </div>
           </div>
@@ -444,6 +536,12 @@ export default function App() {
           </section>
         )}
       </main>
+
+      <AnatomyQuizModal
+        open={quizOpen}
+        onClose={() => setQuizOpen(false)}
+        onFocusOrgan={(id) => selectOrgan(id)}
+      />
     </div>
   );
 }

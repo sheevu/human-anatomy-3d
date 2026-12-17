@@ -154,6 +154,8 @@ function SceneInner({
     showCallouts,
     labReportRows,
     selectedBiomarkerId,
+    hiddenOrgans,
+    isolateMode,
     selectOrgan,
     setHoveredOrgan,
   } = useHealthExplorerStore();
@@ -212,7 +214,11 @@ function SceneInner({
   const featuredOverviewIds: OrganId[] = ['right_lung', 'heart', 'liver', 'large_intestine'];
 
   const visibleOrgans = ORGAN_LIST.filter(
-    (org) => GLB_ORGAN_CONFIG[org.id] && layers[org.systemLayer]
+    (org) =>
+      GLB_ORGAN_CONFIG[org.id] &&
+      layers[org.systemLayer] &&
+      !hiddenOrgans.includes(org.id) &&
+      (!isolateMode || !selectedOrganId || selectedOrganId === org.id)
   );
 
   return (
