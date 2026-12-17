@@ -15,26 +15,35 @@ import { AnatomyScene } from './components/canvas/AnatomyScene';
 import { TelemetryPanel } from './components/hud/TelemetryPanel';
 import { ReportUploadLanding } from './components/landing/ReportUploadLanding';
 import { AnatomyQuizModal } from './components/hud/AnatomyQuizModal';
+import { AuthModal } from './components/auth/AuthModal';
+import { RecordsPage } from './components/pages/RecordsPage';
+import { MedsSafetyPage } from './components/pages/MedsSafetyPage';
+import { SettingsPage } from './components/pages/SettingsPage';
 import {
   Activity,
   ArrowLeft,
   Award,
+  Box,
   Calendar,
   Eye,
   EyeOff,
+  FileUp,
   Globe,
   Layers,
   List,
   PanelRightClose,
   PanelRightOpen,
+  Pill,
   RotateCcw,
   Scissors,
   Search,
+  Settings,
   ShieldCheck,
   Sparkles,
   Tag,
   Target,
   Undo2,
+  Users,
   X,
 } from 'lucide-react';
 
@@ -76,7 +85,8 @@ export default function App() {
 
   const [activeBottomPill, setActiveBottomPill] = useState<BottomSystemPill>('all');
   const [telemetryOpen, setTelemetryOpen] = useState(true);
-  const [viewPage, setViewPage] = useState<'upload' | 'explorer'>('upload');
+  const [viewPage, setViewPage] = useState<'upload' | 'explorer' | 'records' | 'meds' | 'settings'>('upload');
+  const [authOpen, setAuthOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const setCustomLabReport = useHealthExplorerStore((s) => s.setCustomLabReport);
 
@@ -104,15 +114,84 @@ export default function App() {
     [profileReports, timelineIndex]
   );
 
+  const renderMobileNav = () => (
+    <nav className="fixed bottom-0 inset-x-0 z-40 bg-[#0A111C]/95 backdrop-blur-md border-t border-slate-800/90 px-2 py-1.5 flex items-center justify-around sm:justify-center sm:gap-4">
+      {[
+        { id: 'upload' as const, label: language === 'hi' ? 'अपलोड' : 'Upload', icon: FileUp },
+        { id: 'explorer' as const, label: language === 'hi' ? '3D ट्विन' : '3D Twin', icon: Box },
+        { id: 'records' as const, label: language === 'hi' ? 'रिकॉर्ड' : 'Records', icon: Users },
+        { id: 'meds' as const, label: language === 'hi' ? 'दवाइयां' : 'Meds', icon: Pill },
+        { id: 'settings' as const, label: language === 'hi' ? 'शेयर' : 'Share', icon: Settings },
+      ].map((tab) => {
+        const Icon = tab.icon;
+        const active = viewPage === tab.id;
+        return (
+          <button
+            key={tab.id}
+            onClick={() => setViewPage(tab.id)}
+            className={`flex flex-col sm:flex-row items-center gap-0.5 sm:gap-1.5 px-3 py-1.5 rounded-xl text-[10px] sm:text-xs font-semibold transition-colors ${
+              active
+                ? 'text-cyan-300 bg-cyan-500/15'
+                : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <Icon className="w-4 h-4" />
+            <span>{tab.label}</span>
+          </button>
+        );
+      })}
+    </nav>
+  );
+
   if (viewPage === 'upload') {
     return (
-      <ReportUploadLanding
-        onLaunchExplorer={(rows) => {
-          setCustomLabReport(rows);
-          resetCameraAndView();
-          setViewPage('explorer');
-        }}
-      />
+      <>
+        <ReportUploadLanding
+          onLaunchExplorer={(rows) => {
+            setCustomLabReport(rows);
+            resetCameraAndView();
+            setViewPage('explorer');
+          }}
+        />
+        {renderMobileNav()}
+        <AuthModal
+          isOpen={authOpen}
+          onLoginAsGuest={() => setAuthOpen(false)}
+          onLoginWithGoogle={() => setAuthOpen(false)}
+        />
+      </>
+    );
+  }
+
+  if (viewPage === 'records') {
+    return (
+      <div className="h-screen w-screen overflow-y-auto bg-[#080E17]">
+        <RecordsPage onOpenExplorer={() => setViewPage('explorer')} />
+        {renderMobileNav()}
+      </div>
+    );
+  }
+
+  if (viewPage === 'meds') {
+    return (
+      <div className="h-screen w-screen overflow-y-auto bg-[#080E17]">
+        <MedsSafetyPage
+          onInspectOrgan={(organId) => {
+            selectOrgan(organId);
+            setViewPage('explorer');
+          }}
+        />
+        {renderMobileNav()}
+      </div>
+    );
+  }
+
+  if (viewPage === 'settings') {
+    return (
+      <div className="h-screen w-screen overflow-y-auto bg-[#080E17]">
+        <SettingsPage />
+        {renderMobileNav()}
+      </div>
     );
   }
 
@@ -542,6 +621,7 @@ export default function App() {
         onClose={() => setQuizOpen(false)}
         onFocusOrgan={(id) => selectOrgan(id)}
       />
+      {renderMobileNav()}
     </div>
   );
 }
