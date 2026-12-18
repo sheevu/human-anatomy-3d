@@ -30,14 +30,15 @@ skin=trimesh.load(CACHE/'FMA7163.stl',force='mesh')
 center=skin.bounds.mean(axis=0); scale=4.8/(skin.bounds[1,2]-skin.bounds[0,2])
 manifest={}
 for name,parts in groups.items():
+    if args.high_detail and name=='body': continue  # retain the lightweight shell
     mesh=trimesh.util.concatenate([trimesh.load(CACHE/(id+'.stl'),force='mesh') for id in parts])
-    target=(110000 if name=='body' else 90000 if name=='brain' else 45000) if args.high_detail else (26000 if name=='body' else 18000 if name=='brain' else 9000)
+    target=(80000 if name=='brain' else 40000) if args.high_detail else (26000 if name=='body' else 18000 if name=='brain' else 9000)
     if len(mesh.faces)>target: mesh=mesh.simplify_quadric_decimation(face_count=target)
     mesh.vertices=(mesh.vertices-center)*scale
     mesh.apply_transform(trimesh.transformations.rotation_matrix(-np.pi/2,[1,0,0]))
     mesh.fix_normals()
     # Export source-derived geometry only; never fabricate vessels or tissue subdivisions.
-    mesh.export(OUT/(name+'.glb'))
+    mesh.export(OUT/(name+'.glb'),include_normals=False)
     manifest[name]={'files':parts,'triangles':len(mesh.faces),'center':mesh.centroid.tolist(),'sha256':hashlib.sha256((OUT/(name+'.glb')).read_bytes()).hexdigest()}
     print(f'Exported {name}: {len(mesh.faces)} triangles',flush=True)
 (OUT/'manifest.json').write_text(json.dumps(manifest,indent=2))
