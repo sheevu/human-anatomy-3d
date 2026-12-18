@@ -1,10 +1,11 @@
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
-import { Canvas, useThree, type ThreeEvent } from '@react-three/fiber';
+import { Canvas, useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import { Html, OrbitControls, useGLTF } from '@react-three/drei';
-import { DoubleSide, Mesh, MeshPhongMaterial, PerspectiveCamera, Vector3, Plane } from 'three';
+import { DoubleSide, Mesh, MeshStandardMaterial, PerspectiveCamera, Vector3, Plane } from 'three';
 import type { OrbitControls as OrbitControlsType } from 'three-stdlib';
 import { fitDistance, systems, type AtlasManifest, type AtlasPart } from './atlas';
 import './detailed-atlas.css';
+import { Studio, shadeSurface } from './AtlasStudio';
 
 type AtlasSystem = Exclude<keyof typeof systems, 'organs'>;
 type Bounds = { center: [number, number, number]; size: [number, number, number] };
@@ -34,19 +35,30 @@ function AtlasCamera({ target, controls }: {
   controls: RefObject<OrbitControlsType | null>;
 }) {
   const { camera, size, invalidate } = useThree();
-  useEffect(() => {
-    const orbit = controls.current;
-    if (!orbit || !(camera instanceof PerspectiveCamera) || size.height <= 0) return;
-    const center = new Vector3(...target.center);
-    const distance = fitDistance(target.size.map(finite), size.width / size.height, camera.fov);
-    camera.position.copy(center).add(new Vector3(0, 0.06, Math.max(0.28, distance)));
-    orbit.target.copy(center);
-    camera.near = Math.max(0.001, distance / 1000);
-    camera.far = Math.max(30, distance * 20);
-    camera.updateProjectionMatrix();
-    orbit.update();
+  const flight=useRef<{eye:Vector3;center:Vector3}|null>(null);
+  useEffect(()=>{
+    const orbit=controls.current;
+    if(!orbit || !(camera instanceof PerspectiveCamera) || !size.height)return;
+    const center=new Vector3(...target.center);
+    const distance=fitDistance(target.size.map(finite),size.width/size.height,camera.fov);
+    const eye=camera.position.clone().sub(orbit.target).normalize().multiplyScalar(Math.max(.28,distance)).add(center);
+    const cancel=()=>{flight.current=null};
+    orbit.addEventListener('start',cancel);
+    flight.current={eye,center};
     invalidate();
-  }, [camera, controls, invalidate, size.height, size.width, target]);
+    return ()=>orbit.removeEventListener('start',cancel);
+  },[camera,controls,size.width,size.height,target,invalidate]);
+  useFrame((_,dt)=>{
+    const goal=flight.current, orbit=controls.current;
+    if(!goal || !orbit)return;
+    const done=camera.position.distanceTo(goal.eye)+orbit.target.distanceTo(goal.center)<.0005;
+    const t=done || matchMedia('(prefers-reduced-motion: reduce)').matches?1:1-Math.exp(-9*Math.min(dt,.06));
+    camera.position.lerp(goal.eye,t);
+    orbit.target.lerp(goal.center,t);
+    orbit.update();
+    if(t===1)flight.current=null;
+    else invalidate();
+  });
   return null;
 }
 
@@ -96,7 +108,8 @@ function AtlasSystemModel({
     const cloned = scene.clone(true);
     cloned.traverse((object) => {
       if (!(object instanceof Mesh)) return;
-      const material = new MeshPhongMaterial({side:DoubleSide,color:tissueColor(system,''),shininess:20,specular:'#aaa19b',toneMapped:false});
+      shadeSurface(object.geometry);
+      const material = new MeshStandardMaterial({side:DoubleSide,color:tissueColor(system,''),roughness:system==='skeleton'?.7:.46,vertexColors:true});
       object.material = material;
     });
     return cloned;
@@ -105,32 +118,35 @@ function AtlasSystemModel({
   useEffect(() => {
     copy.traverse((object) => {
       if (!(object instanceof Mesh)) return;
-      const material = object.material as MeshPhongMaterial;
+      const material = object.material as MeshStandardMaterial;
       const part = resolve(object);
       const selected = !!chosen && part?.id === chosen;
       object.visible = !(isolate && chosen && !selected);
       material.opacity = selected ? 1 : opacity;
-      material.transparent = !selected && opacity < 1;
+      const translucent=!selected && opacity<1;
+      if(material.transparent!==translucent || material.clippingPlanes?.length!==planes.length)material.needsUpdate=true;
+      material.transparent=translucent;
       material.depthWrite = selected || opacity >= 0.99;
       const color=tissueColor(system,part?.name ?? '');
       material.color.set(color);
       material.emissive.set(color);
       material.emissiveIntensity=selected?0.30:0.12;
       material.clippingPlanes=planes;
-      material.needsUpdate = true;
+
     });
     invalidate();
   }, [copy, resolve, chosen, opacity, isolate, system, planes, invalidate]);
 
   useEffect(() => () => {
     copy.traverse((object) => {
-      if (object instanceof Mesh && object.material instanceof MeshPhongMaterial) {
+      if (object instanceof Mesh && object.material instanceof MeshStandardMaterial) {
         object.material.dispose();
       }
     });
   }, [copy]);
 
   const handleClick = (event: ThreeEvent<MouseEvent>) => {
+    if(event.delta>5 || !event.object.visible || planes.some(p=>p.distanceToPoint(event.point)<0))return;
     event.stopPropagation();
     if (!(event.object instanceof Mesh)) return;
     const part = resolve(event.object);
@@ -207,14 +223,11 @@ export default function DetailedAtlasExplorer({ hi = false }: { hi?: boolean }) 
       <div className="detailed-atlas-main">
         <div className="detailed-atlas-viewport">
           {loadError ? <div className="detailed-atlas-loading" role="alert">{loadError}</div> :
-            <Canvas dpr={[1, 1.4]} frameloop="demand"
+            <Canvas fallback={<p>WebGL unavailable. Select a structure from the list.</p>} frameloop="demand"
               camera={{ position: [0, 0.8, 6], fov: 37, near: 0.005, far: 100 }}
               gl={{ alpha: false, antialias: true, powerPreference: 'high-performance' }} onCreated={({gl})=>{gl.localClippingEnabled=true;}}>
-              <color attach="background" args={['#20272d']} />
-              <ambientLight intensity={0.9} />
-              <hemisphereLight args={['#f1eee9', '#6c7177', 0.65]} />
-              <directionalLight position={[3, 5, 7]} intensity={1.3} color="#fff5ee" />
-              <directionalLight position={[-4, 1, -5]} intensity={0.5} color="#e4e9ef" />
+              <color attach="background" args={['#091723']} />
+              <Studio quality="Auto" focused={!!selected}/>
               <Suspense fallback={<Html center><div className="detailed-atlas-loading">
                 {hi ? 'मॉडल लोड हो रहा है…' : 'Loading detailed anatomy…'}
               </div></Html>}>
