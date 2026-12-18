@@ -220,3 +220,63 @@
 
 .anatomy .atlas-reference-premium .atlas-stage{background:linear-gradient(#4d8ba510 1px,transparent 1px),linear-gradient(90deg,#4d8ba510 1px,transparent 1px),radial-gradient(ellipse at center,#15394b,#080e17 75%)!important;background-size:32px 32px,32px 32px,100% 100%!important}
 .atlas-cam-hud{position:absolute;top:10px;left:10px;color:#9be9ff;font-size:11px;pointer-events:none;border:1px solid #42778c;padding:6px;z-index:5}.atlas-zoom-hud{position:absolute;right:12px;top:52px;z-index:30;display:flex;flex-direction:column;gap:6px}.atlas-zoom-hud button{background:#102d43;color:#dffaff;border:1px solid #5bb9d6;border-radius:8px;font-size:24px;cursor:pointer}.atlas-stage canvas{touch-action:none}
+
+/* Keep the projection point visible. The screen-space arm stays legible at any zoom. */
+.anatomy .atlas-stage-v3{container-type:inline-size}
+.anatomy .atlas-live-hotspot {
+  --reach:clamp(42px,16cqw,126px);
+  position:relative; min-height:32px; padding:6px 10px;
+  border:1px solid color-mix(in srgb,var(--hotspot) 62%,#133747);
+  background:#071a29e8; border-radius:7px; letter-spacing:.07em;
+  text-transform:uppercase; font-size:10px; font-weight:650;
+  box-shadow:0 4px 18px #0005; backdrop-filter:blur(10px);
+  transition:background .18s,border-color .18s;
+}
+.anatomy .atlas-live-hotspot.pin-left{translate:calc(-50% - var(--reach)) 0}
+.anatomy .atlas-live-hotspot.pin-right{translate:calc(50% + var(--reach)) 0}
+.anatomy .atlas-live-hotspot::before{content:'';position:absolute;top:50%;height:1px;width:var(--reach);background:linear-gradient(90deg,#79edff8a,#79edff);pointer-events:none}
+.pin-right::before{right:100%}
+.pin-left::before{left:100%}
+.anatomy .atlas-live-hotspot .atlas-hotspot-dot{position:absolute;top:calc(50% - 3px);width:6px;height:6px;box-shadow:0 0 8px var(--hotspot);pointer-events:none}
+.pin-right .atlas-hotspot-dot{right:calc(100% + var(--reach) - 3px)}
+.pin-left .atlas-hotspot-dot{left:calc(100% + var(--reach) - 3px)}
+.anatomy .atlas-live-hotspot:hover{background:#193c51;border-color:white}
+.anatomy .atlas-reference-premium .atlas-stage.studio-immersive{
+ position:fixed!important;inset:0!important;width:100vw!important;height:100dvh!important;
+ z-index:9999;border-radius:0!important;
+}
+body:has(.studio-immersive){overflow:hidden}
+.anatomy .studio-focus,.anatomy .studio-tools button,.anatomy .studio-presets button,.anatomy .studio-playback button,.anatomy .studio-playback select{
+ background:#0b2134e8!important;border:1px solid #31576f!important;color:#d7f4ff!important;
+ border-radius:9px!important;backdrop-filter:blur(12px);font-size:12px;
+ min-height:36px;padding:6px 10px;display:inline-flex;gap:6px;align-items:center;justify-content:center;
+}
+.anatomy .studio-focus{position:absolute;top:66px;left:12px;z-index:12}
+.anatomy .studio-tools button{width:40px;height:40px}
+.anatomy .studio-presets{flex-wrap:nowrap!important;max-width:calc(100% - 24px);overflow:auto;scrollbar-width:none}
+.anatomy .studio-presets button{white-space:nowrap;flex-shrink:0}
+.anatomy .studio-playback{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:12px;padding:4px 0 10px}
+.anatomy .studio-playback label{display:inline-flex;align-items:center;gap:6px}
+.anatomy .studio-playback select{width:auto}
+.anatomy .studio-tools button:hover,.anatomy .studio-focus:hover,.anatomy .studio-presets button:hover{background:#184663!important;border-color:#7fdcff!important}
+@container(max-width:460px){
+ .anatomy .atlas-live-hotspot{--reach:12cqw;min-height:29px;font-size:9px;letter-spacing:0;padding:4px 6px}
+ .anatomy .atlas-stage .studio-focus{top:10px;left:10px;font-size:10px}
+ .anatomy .atlas-stage .atlas-illumination-switch{top:auto;bottom:82px;left:10px;max-width:92px;font-size:9px}
+ .anatomy .studio-tools button{width:34px;min-height:34px;height:34px}
+ .anatomy .atlas-educational-disclaimer{font-size:8px}
+}
+.anatomy .studio-current{
+  position:absolute;top:16px;left:50%;transform:translateX(-50%);z-index:8;
+  padding:7px 12px;color:#d7f7ff;background:#061623dc;border:1px solid #35637b;
+  border-radius:20px;text-transform:uppercase;letter-spacing:.1em;font-size:11px;
+  pointer-events:none;white-space:nowrap
+}
+.anatomy .atlas-stage .atlas-live-hotspot{min-height:32px}
+.anatomy .atlas-stage .atlas-hotspot-dot{background:#fff;outline:1px solid var(--hotspot)}
+@container(max-width:520px){
+  .anatomy .atlas-stage .atlas-educational-disclaimer{bottom:53px;left:10px;max-width:100%;font-size:7px;line-height:1.25;background:#081523cb}
+  .anatomy .studio-current{left:auto;right:57px;transform:none;font-size:9px;max-width:46%;white-space:normal}
+  .anatomy .atlas-stage .atlas-illumination-switch{bottom:76px;top:auto;width:76px;font-size:9px}
+  .anatomy .atlas-stage .atlas-live-hotspot{min-height:28px}
+}

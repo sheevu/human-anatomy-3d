@@ -1,8 +1,8 @@
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { Canvas, useThree, type ThreeEvent } from '@react-three/fiber';
-import { Html, OrbitControls, useGLTF } from '@react-three/drei';
-import { DoubleSide, Mesh, MeshPhongMaterial, PerspectiveCamera, Vector3, Plane } from 'three';
-import type { OrbitControls as OrbitControlsType } from 'three-stdlib';
+import { Html, CameraControls, useGLTF } from '@react-three/drei';
+import { DoubleSide, Mesh, MeshStandardMaterial, PerspectiveCamera, Vector3, Plane } from 'three';
+import type { CameraControls as CameraControlsType } from '@react-three/drei';
 import { fitDistance, systems, type AtlasManifest, type AtlasPart } from './atlas';
 import './detailed-atlas.css';
 
@@ -31,7 +31,7 @@ const finite = (value: number) => Number.isFinite(value) && value > 0 ? value : 
 
 function AtlasCamera({ target, controls }: {
   target: Bounds;
-  controls: RefObject<OrbitControlsType | null>;
+  controls: RefObject<CameraControlsType | null>;
 }) {
   const { camera, size, invalidate } = useThree();
   useEffect(() => {
@@ -39,12 +39,13 @@ function AtlasCamera({ target, controls }: {
     if (!orbit || !(camera instanceof PerspectiveCamera) || size.height <= 0) return;
     const center = new Vector3(...target.center);
     const distance = fitDistance(target.size.map(finite), size.width / size.height, camera.fov);
-    camera.position.copy(center).add(new Vector3(0, 0.06, Math.max(0.28, distance)));
-    orbit.target.copy(center);
+    const smooth = !window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    void orbit.setLookAt(center.x, center.y, center.z+Math.max(.28,distance),
+      center.x, center.y, center.z, smooth);
     camera.near = Math.max(0.001, distance / 1000);
     camera.far = Math.max(30, distance * 20);
     camera.updateProjectionMatrix();
-    orbit.update();
+
     invalidate();
   }, [camera, controls, invalidate, size.height, size.width, target]);
   return null;
@@ -96,7 +97,8 @@ function AtlasSystemModel({
     const cloned = scene.clone(true);
     cloned.traverse((object) => {
       if (!(object instanceof Mesh)) return;
-      const material = new MeshPhongMaterial({side:DoubleSide,color:tissueColor(system,''),shininess:20,specular:'#aaa19b',toneMapped:false});
+      const material = new MeshStandardMaterial({side:DoubleSide, color:tissueColor(system,''), metalness:0, forceSinglePass:true,
+        roughness:system==='skeleton'?.74:system==='muscles'?.53:system==='vessels'?.36:.5});
       object.material = material;
     });
     return cloned;
@@ -105,26 +107,29 @@ function AtlasSystemModel({
   useEffect(() => {
     copy.traverse((object) => {
       if (!(object instanceof Mesh)) return;
-      const material = object.material as MeshPhongMaterial;
+      const material = object.material as MeshStandardMaterial;
       const part = resolve(object);
       const selected = !!chosen && part?.id === chosen;
       object.visible = !(isolate && chosen && !selected);
       material.opacity = selected ? 1 : opacity;
-      material.transparent = !selected && opacity < 1;
+      const transparent = !selected && opacity < 1;
+      if (transparent !== material.transparent || planes.length !== material.clippingPlanes?.length) {
+        material.needsUpdate = true;
+      }
+      material.transparent = transparent;
       material.depthWrite = selected || opacity >= 0.99;
       const color=tissueColor(system,part?.name ?? '');
       material.color.set(color);
       material.emissive.set(color);
       material.emissiveIntensity=selected?0.30:0.12;
       material.clippingPlanes=planes;
-      material.needsUpdate = true;
     });
     invalidate();
   }, [copy, resolve, chosen, opacity, isolate, system, planes, invalidate]);
 
   useEffect(() => () => {
     copy.traverse((object) => {
-      if (object instanceof Mesh && object.material instanceof MeshPhongMaterial) {
+      if (object instanceof Mesh && object.material instanceof MeshStandardMaterial) {
         object.material.dispose();
       }
     });
@@ -150,7 +155,7 @@ export default function DetailedAtlasExplorer({ hi = false }: { hi?: boolean }) 
   const [expanded, setExpanded] = useState(false);
   const [sectionAxis,setSectionAxis]=useState<'off'|'x'|'y'|'z'>('off');
   const [sectionOffset,setSectionOffset]=useState(0);
-  const orbit = useRef<OrbitControlsType | null>(null);
+  const orbit = useRef<CameraControlsType | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -210,19 +215,18 @@ export default function DetailedAtlasExplorer({ hi = false }: { hi?: boolean }) 
             <Canvas dpr={[1, 1.4]} frameloop="demand"
               camera={{ position: [0, 0.8, 6], fov: 37, near: 0.005, far: 100 }}
               gl={{ alpha: false, antialias: true, powerPreference: 'high-performance' }} onCreated={({gl})=>{gl.localClippingEnabled=true;}}>
-              <color attach="background" args={['#20272d']} />
-              <ambientLight intensity={0.9} />
+              <color attach="background" args={['#0a1926']} />
+              <ambientLight intensity={0.48} />
               <hemisphereLight args={['#f1eee9', '#6c7177', 0.65]} />
-              <directionalLight position={[3, 5, 7]} intensity={1.3} color="#fff5ee" />
-              <directionalLight position={[-4, 1, -5]} intensity={0.5} color="#e4e9ef" />
+              <directionalLight position={[3, 5, 7]} intensity={2.45} color="#fff5ee" />
+              <directionalLight position={[-4, 1, -5]} intensity={1.8} color="#e4e9ef" />
               <Suspense fallback={<Html center><div className="detailed-atlas-loading">
                 {hi ? 'मॉडल लोड हो रहा है…' : 'Loading detailed anatomy…'}
               </div></Html>}>
                 <AtlasSystemModel system={system} parts={parts} chosen={selected?.id ?? null}
                   opacity={opacity} isolate={isolate} selectPart={choosePart} sectionAxis={sectionAxis} sectionOffset={sectionOffset} />
               </Suspense>
-              <OrbitControls ref={orbit} makeDefault enableDamping dampingFactor={0.08}
-                enablePan minDistance={0.06} maxDistance={40} />
+              <CameraControls ref={orbit} makeDefault smoothTime={.42} draggingSmoothTime={.095} minDistance={0.06} maxDistance={40} />
               <AtlasCamera target={target} controls={orbit} />
             </Canvas>}
           <div className="detailed-atlas-viewport-caption">

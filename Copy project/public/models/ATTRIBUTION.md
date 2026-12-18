@@ -11,3 +11,10 @@ We retain the mirror's more restrictive share-alike terms for these derivatives.
 Changes by VedaShield AI: selected component meshes grouped by organ, polygon reduction, common scale and coordinate rotation, conversion from STL to GLB. See manifest.json for source FMA identifiers, triangle counts, and output hashes; see LICENSE-source.txt for the original mirror notice.
 
 This is a generic reference anatomy with a full external body and eight organ groups, not a patient-specific scan or a complete surgical anatomy atlas. Organ positions and simplified surfaces are for education only.
+
+The high-detail/ tier uses the same BodyParts3D mirror, FMA parts, coordinate
+transform and share-alike terms as the overview. Regenerate with
+`python scripts/download-anatomy.py --high-detail` followed by
+`python scripts/bake-occlusion.py`. The latter adds per-vertex ambient visibility
+to the organs from 42 sampling directions without adding anatomical structures.
+Each output hash and source list is in high-detail/manifest.json.

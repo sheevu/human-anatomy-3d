@@ -2,7 +2,7 @@ import {
   Component,
   lazy,
   Suspense,
-  useCallback,
+  useCallback, useDeferredValue,
   useEffect,
   useMemo,
   useRef,
@@ -24,7 +24,7 @@ import {
   Color,
   FrontSide,
   Plane,
-  CanvasTexture, RepeatWrapping,
+  MathUtils,
 } from 'three';
 import type { CameraControls as CameraControlsType } from '@react-three/drei';
 import {
@@ -60,6 +60,7 @@ import {
 import { organs } from './medical.js';
 import { systems, fitDistance, type AtlasPart, type AtlasManifest } from './atlas';
 import { DeepAnatomyModal } from './DeepAnatomyModal';
+import { StudioDriver, offset, motionScale, type Quality, type Timeline } from './AnatomyMotion';
 const DetailedAtlasExplorer=lazy(()=>import('./DetailedAtlasExplorer'));
 import LabReportExplorer from './LabReportExplorer';
 import {statusColors,rangeLabel,type LabRow} from './biomarkerMap';
@@ -68,24 +69,35 @@ type Organ = keyof typeof organs;
 type Bounds = { center: [number, number, number]; size: [number, number, number] };
 type View = { bounds: Bounds; direction: 'front' | 'back' | 'side' | 'chest' | 'abdomen' | 'head'; revision: number };
 
-const whole: Bounds = { center: [0, 0.28685, -0.04187], size: [2.5, 4.8, 0.8] };
+const whole: Bounds = { center: [0, -0.14, 0], size: [1.94, 4.8, 0.82] };
 const organKeys = Object.keys(organs) as Organ[];
 // Educational palette: colors identify anatomy, never clinical severity.
 const atlasColors: Record<string,string> = { brain:'#c99bf1', heart:'#f43e58', lungs:'#20b8eb', liver:'#e68a32', stomach:'#23c6ba', pancreas:'#ffcb55', kidneys:'#e45b87', intestines:'#8771e8' };
 const atlasNames: Record<string,[string,string]> = {brain:['Brain','मस्तिष्क'],heart:['Heart','हृदय'],lungs:['Lungs','फेफड़े'],liver:['Liver','यकृत'],stomach:['Stomach','आमाशय'],pancreas:['Pancreas','अग्न्याशय'],kidneys:['Kidneys','गुर्दे'],intestines:['Intestines','आंतें']};
 const atlasDescriptions: Record<string,[string,string]> = {brain:['Coordinates movement and thought.','विचार और गति का समन्वय।'],heart:['Pumps blood through the body.','शरीर में रक्त पंप करता है।'],lungs:['Exchange oxygen and carbon dioxide.','ऑक्सीजन और कार्बन डाइऑक्साइड का आदान-प्रदान।'],liver:['Processes nutrients and produces bile.','पोषक तत्वों का प्रसंस्करण और पित्त निर्माण।'],stomach:['Mixes and breaks down food.','भोजन को मिलाता और तोड़ता है।'],pancreas:['Produces digestive enzymes and hormones.','पाचक एंजाइम और हार्मोन बनाता है।'],kidneys:['Filter blood and regulate fluid balance.','रक्त छानते और तरल संतुलन रखते हैं।'],intestines:['Absorb nutrients and water.','पोषक तत्व और पानी अवशोषित करती हैं।']};
 // HOLOGRAM_V2: illustrative microtexture, not fabricated anatomical structures.
-let tissueTexture:CanvasTexture|undefined;
-function getTissueTexture(){
- if(tissueTexture)return tissueTexture;
- const canvas=document.createElement('canvas');canvas.width=canvas.height=128;const ctx=canvas.getContext('2d')!;
- const img=ctx.createImageData(128,128);for(let y=0;y<128;y++)for(let x=0;x<128;x++){const i=(y*128+x)*4;const n=128+22*Math.sin(x*.32+Math.sin(y*.2)*2)+12*Math.cos(y*.8+x*.1);img.data[i]=img.data[i+1]=img.data[i+2]=n;img.data[i+3]=255;}ctx.putImageData(img,0,0);
- tissueTexture=new CanvasTexture(canvas);tissueTexture.wrapS=tissueTexture.wrapT=RepeatWrapping;tissueTexture.repeat.set(3,3);return tissueTexture;
+// These indexed BodyParts3D files ship without normals or UVs. Generate smooth
+// shared normals once on the cached geometry, without changing its topology.
+function prepareSurface(mesh:Mesh) {
+  if (!mesh.geometry.hasAttribute('normal')) mesh.geometry.computeVertexNormals();
 }
-function anatomyMaterial(color:string) {
-  return new MeshPhysicalMaterial({color, roughness:0.38, metalness:0, clearcoat:0.28,
-    clearcoatRoughness:0.38, specularIntensity:0.7, bumpMap:getTissueTexture(), bumpScale:0.008, sheen:0.25, sheenColor:new Color(color), emissive:color, emissiveIntensity:0.25,
-    side:DoubleSide, toneMapped:false});
+function anatomyMaterial(color:string, id:string, baked:boolean) {
+  const soft=id==='brain'||id==='lungs';
+  const material=new MeshPhysicalMaterial({
+    color, vertexColors:baked, roughness:soft?.59:.39, metalness:0,
+    clearcoat:soft?.06:.21, clearcoatRoughness:.42, specularIntensity:.62,
+    sheen:.16, sheenColor:new Color(color), emissive:color, emissiveIntensity:.1,
+    side:DoubleSide, forceSinglePass:true
+  });
+  // Soft backscatter approximation, using the actual view-space surface normal.
+  material.onBeforeCompile=shader=>{
+    shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
+      float edge = pow(1.0-saturate(dot(normal,normalize(vViewPosition))), 2.5);
+      outgoingLight += diffuseColor.rgb * (0.07 + 0.36 * edge);
+      #include <opaque_fragment>
+    `);
+  };
+  return material;
 }
 // View-dependent rim: translucent context, not an opaque skin or clinical signal.
 function shellMaterial() {
@@ -93,8 +105,8 @@ function shellMaterial() {
     uniforms:{tint:{value:new Color('#8de4ff')},opacity:{value:0.2}},
     vertexShader:`varying vec3 n; varying vec3 v; void main(){vec4 p=modelViewMatrix*vec4(position,1.0);n=normalize(normalMatrix*normal);v=-p.xyz;gl_Position=projectionMatrix*p;}`,
     fragmentShader:`uniform vec3 tint; uniform float opacity; varying vec3 n; varying vec3 v;
-      void main(){float rim=pow(1.0-clamp(abs(dot(normalize(n),normalize(v))),0.0,1.0),2.4);
-      gl_FragColor=vec4(tint*(0.45+rim*0.9),clamp(opacity*(0.025+rim*1.8),0.0,0.85));
+      void main(){float rim=pow(1.0-clamp(abs(dot(normalize(n),normalize(v))),0.0,1.0),1.85);
+      gl_FragColor=vec4(tint*(0.45+rim*0.9),clamp(opacity*(0.07+rim*2.85),0.0,0.85));
       #include <colorspace_fragment>
       }`,
     transparent:true,depthWrite:false,side:FrontSide,toneMapped:false
@@ -223,7 +235,7 @@ function OrganGeometry({
   ghost = false,
   exploded = 0,
   clipping,
-  animate = false,
+  time, reduced,
   hotspot = false,
   hi = false,
   labMode = false,
@@ -244,14 +256,15 @@ function OrganGeometry({
   ghost?: boolean;
   exploded?: number;
   clipping: Plane[];
-  animate?: boolean;
+  time: Timeline; reduced:boolean;
   hotspot?: boolean;
   hi?: boolean;
   labMode?: boolean;
   labRow?: LabRow;
   labFocus?: LabRow;
 }) {
-  const { scene } = useGLTF(url);
+  const source = useDeferredValue(url);
+  const { scene } = useGLTF(source);
   const meshRef = useRef<Group>(null);
   const invalidate = useThree(s => s.invalidate);
 
@@ -259,7 +272,8 @@ function OrganGeometry({
     const clone = scene.clone(true);
     clone.traverse((o) => {
       if (o instanceof Mesh) {
-        o.material = anatomyMaterial(color);
+        prepareSurface(o);
+        o.material = anatomyMaterial(color,organId,o.geometry.hasAttribute('color'));
         o.userData.atlasId = organId;
       }
     });
@@ -267,14 +281,43 @@ function OrganGeometry({
   }, [scene, color, organId]);
 
   const pivot = useMemo(()=>new Box3().setFromObject(copy).getCenter(new Vector3()),[copy]);
-  const radial = useMemo(()=>new Vector3(pivot.x,pivot.y-0.9,pivot.z).normalize(),[pivot]);
-  useFrame(({clock})=>{
-    const t=clock.elapsedTime;
-    const pulse=animate?(organId==='heart'?1+0.025*Math.pow(Math.max(0,Math.sin(t*2*Math.PI*1.15)),5):organId==='lungs'?1+0.018*Math.sin(t*2*Math.PI/4):1):1;
-    if(animate&&labRow&&labRow.status!=='unknown')copy.traverse(o=>{if(o instanceof Mesh){const m=o.material as MeshPhysicalMaterial;const speed=labRow.status==='optimal'?1:labRow.status==='attention'?1.3:1.6;m.emissiveIntensity=0.26+0.12*Math.sin(t*speed*2);}});
-    copy.scale.setScalar(pulse);
-    copy.position.lerp(radial.clone().multiplyScalar(exploded).addScaledVector(pivot,1-pulse),0.22);
-    if(copy.position.distanceTo(radial.clone().multiplyScalar(exploded).addScaledVector(pivot,1-pulse))>0.001)invalidate();
+  const displacement=useMemo(()=>offset(pivot,exploded),[pivot,exploded]);
+  const scratch=useMemo(()=>new Vector3(),[]);
+  const motionPivot=useMemo(()=>{
+    const center=pivot.clone();
+    if(organId==='lungs')center.y=new Box3().setFromObject(copy).max.y;
+    return center;
+  },[copy,pivot,organId]);
+  const surfaces=useMemo(()=>{
+    const result:MeshPhysicalMaterial[]=[];
+    copy.traverse(o=>{if(o instanceof Mesh)result.push(o.material)});
+    return result;
+  },[copy]);
+  useFrame((_,dt)=>{
+    const t=time.current;
+    const alpha=reduced?1:1-Math.exp(-12*Math.min(dt,.1));
+    const group=meshRef.current;
+    if(!group)return;
+    group.position.lerp(displacement,alpha);
+    if(group.position.distanceToSquared(displacement)>1e-7)invalidate();
+    else group.position.copy(displacement);
+    motionScale(organId,t,copy.scale);
+    copy.position.copy(motionPivot).sub(scratch.copy(motionPivot).multiply(copy.scale));
+    for(const m of surfaces){
+      const target=m.userData.alpha as number|undefined;
+      if(target!==undefined && m.opacity!==target){
+        m.opacity=MathUtils.lerp(m.opacity,target,alpha);
+        if(Math.abs(m.opacity-target)<.002){
+          m.opacity=target;
+          m.depthWrite=target>=.95;
+          if(target===1){m.transparent=false;m.needsUpdate=true}
+        }else invalidate();
+      }
+      if(labRow && labRow.status!=='unknown'){
+        const speed=labRow.status==='optimal'?1:labRow.status==='attention'?1.3:1.6;
+        m.emissiveIntensity=.32+.1*Math.sin(t*speed*2);
+      }
+    }
   });
   useEffect(() => {
     copy.traverse((o) => {
@@ -283,15 +326,21 @@ function OrganGeometry({
         const active = id === selected;
         const material = o.material as MeshPhysicalMaterial;
         o.visible = !hidden.has(id) && (!isolate || active);
+        const side=ghost && selected && !active && !clipping.length ? FrontSide : DoubleSide;
+        if(material.side!==side){material.side=side;material.needsUpdate=true}
         material.color.set(color);
         material.emissive.set(labRow&&labRow.status!=='unknown' ? statusColors[labRow.status] : highlighted ? '#e6a132' : color);
-        material.emissiveIntensity = labRow&&labRow.status!=='unknown' ? 0.48 : highlighted ? 0.38 : active ? 0.45 : illuminated ? 0.36 : 0.04;
+        material.emissiveIntensity = labRow&&labRow.status!=='unknown' ? 0.48 : highlighted ? 0.38 : active ? 0.11 : illuminated ? 0.17 : 0.025;
         const alpha = ghost && selected && !active ? 0.12 : labMode&&(!labRow||labRow.status==='unknown')&&!active ? 0.35 : active&&organId==='lungs'?0.72:opacity;
-        material.opacity = alpha;
-        material.transparent = alpha < 1;
-        material.depthWrite = alpha >= 0.95;
+        const target=Math.min(opacity,alpha,organId==='lungs'&&!active&&illuminated?.56:1);
+        if(material.userData.alpha===undefined)material.opacity=target;
+        material.userData.alpha=target;
+        const transparent = target<1 || material.opacity<1;
+        if(material.transparent!==transparent)material.needsUpdate=true;
+        material.transparent=transparent;
+        material.depthWrite = !material.transparent;
+        if(material.clippingPlanes?.length!==clipping.length)material.needsUpdate=true;
         material.clippingPlanes = clipping;
-        material.needsUpdate = true;
       }
     });
     invalidate();
@@ -312,21 +361,21 @@ function OrganGeometry({
     };
   }, [copy, organId, onBounds]);
 
-  useEffect(()=>{copy.scale.setScalar(1);invalidate()},[copy,radial,exploded,animate,invalidate]);
-
   // Preserve anatomical registration; avoid scaling off-origin meshes during selection.
 
   const select = (e: ThreeEvent<MouseEvent>) => {
+    if (hidden.has(organId) || (isolate && selected!==organId)) return;
+    if (clipping.some(plane=>plane.distanceToPoint(e.point)<0)) return;
     e.stopPropagation();
     onSelect(organId);
   };
 
-  const anchor=pivot.clone().addScaledVector(radial,exploded);
+  const anchor=pivot;
   const label=anchor.clone().add(new Vector3(0.16,0.12,0.18));
-  return <><primitive ref={meshRef} object={copy} onClick={select} dispose={null} />
-    {selected===organId&&hotspot&&<><Line points={[anchor.toArray(),label.toArray()]} color="#78e8ff" lineWidth={1.5}/><mesh position={anchor.toArray()}><sphereGeometry args={[0.008,12,12]}/><meshBasicMaterial color="#a5f5ff"/></mesh>{labFocus?.organ===organId&&<Html position={label.toArray()} center zIndexRange={[10,9]}><div className="lab-callout">{labFocus.biomarker}: {labFocus.value} {labFocus.unit}<small>Ref {rangeLabel(labFocus)} · {labFocus.testDate}</small><small>{labFocus.labSource}</small></div></Html>}</>}
-    {hotspot && !hidden.has(organId) && (!isolate || selected===organId) && <Html position={pivot.clone().addScaledVector(radial,exploded).toArray()} center zIndexRange={[8,2]}><button type="button" className="atlas-live-hotspot" aria-label={atlasNames[organId]?.[hi?1:0]||organId} onClick={e=>{e.stopPropagation();onSelect(organId)}} style={{'--hotspot':color} as React.CSSProperties}><span className="atlas-hotspot-dot"/><span>{atlasNames[organId]?.[hi?1:0]||organId}</span></button></Html>}
-  </>;
+  return <group ref={meshRef}><primitive object={copy} onClick={select} dispose={null} />
+    {selected===organId&&hotspot&&labFocus?.organ===organId&&<><Line points={[anchor.toArray(),label.toArray()]} color="#78e8ff" lineWidth={1.5}/><mesh position={anchor.toArray()}><sphereGeometry args={[0.008,12,12]}/><meshBasicMaterial color="#a5f5ff"/></mesh>{labFocus?.organ===organId&&<Html position={label.toArray()} center zIndexRange={[10,9]}><div className="lab-callout">{labFocus.biomarker}: {labFocus.value} {labFocus.unit}<small>Ref {rangeLabel(labFocus)} · {labFocus.testDate}</small><small>{labFocus.labSource}</small></div></Html>}</>}
+    {hotspot && !selected && !hidden.has(organId) && (!isolate || selected===organId) && <Html position={pivot.toArray()} center zIndexRange={[8,2]}><button type="button" className={'atlas-live-hotspot '+(['liver','kidneys','lungs'].includes(organId)?'pin-left':'pin-right')} aria-label={atlasNames[organId]?.[hi?1:0]||organId} onClick={e=>{e.stopPropagation();onSelect(organId)}} style={{'--hotspot':color} as React.CSSProperties}><span className="atlas-hotspot-dot"/><span>{atlasNames[organId]?.[hi?1:0]||organId}</span></button></Html>}
+  </group>;
 }
 
 // Authentic Bone & Skeletal Assembly from BodyParts3D
@@ -344,6 +393,7 @@ function SkeletalAssembly({
     const clone = scene.clone(true);
     clone.traverse((o) => {
       if (o instanceof Mesh) {
+        prepareSurface(o);
         o.material = new MeshStandardMaterial({
           color: '#f2e9d8', // Authentic bone ivory, with restrained educational rim glow
           emissive: '#37a3ca',
@@ -358,7 +408,8 @@ function SkeletalAssembly({
       }
     });
     return clone;
-  }, [scene, opacity]);
+  }, [scene]);
+  useEffect(()=>()=>{copy.traverse(o=>{if(o instanceof Mesh)o.material.dispose()})},[copy]);
 
   useEffect(() => {
     copy.traverse((o) => {
@@ -366,7 +417,7 @@ function SkeletalAssembly({
         o.visible = visible;
         (o.material as MeshStandardMaterial).opacity = opacity;
         (o.material as MeshStandardMaterial).transparent = opacity < 1;
-        (o.material as MeshStandardMaterial).needsUpdate = true;
+        (o.material as MeshStandardMaterial).forceSinglePass = true;
       }
     });
   }, [copy, visible, opacity]);
@@ -376,6 +427,7 @@ function SkeletalAssembly({
     <primitive
       object={copy}
       onClick={(e: ThreeEvent<MouseEvent>) => {
+        if (opacity < .4) return;
         e.stopPropagation();
         onSelect('Thoracic Rib Cage & Spine (BodyParts3D)');
       }}
@@ -399,6 +451,7 @@ function VascularNetwork({
     const clone = scene.clone(true);
     clone.traverse((o) => {
       if (o instanceof Mesh) {
+        prepareSurface(o);
         o.material = new MeshStandardMaterial({
           color: '#f05371', // Actual vascular GLB, not simulated vessel paths
           emissive: '#e63c63',
@@ -413,7 +466,8 @@ function VascularNetwork({
       }
     });
     return clone;
-  }, [scene, opacity]);
+  }, [scene]);
+  useEffect(()=>()=>{copy.traverse(o=>{if(o instanceof Mesh)o.material.dispose()})},[copy]);
 
   useEffect(() => {
     copy.traverse((o) => {
@@ -421,7 +475,7 @@ function VascularNetwork({
         o.visible = visible;
         (o.material as MeshStandardMaterial).opacity = opacity;
         (o.material as MeshStandardMaterial).transparent = opacity < 1;
-        (o.material as MeshStandardMaterial).needsUpdate = true;
+        (o.material as MeshStandardMaterial).forceSinglePass = true;
       }
     });
   }, [copy, visible, opacity]);
@@ -431,6 +485,7 @@ function VascularNetwork({
     <primitive
       object={copy}
       onClick={(e: ThreeEvent<MouseEvent>) => {
+        if (opacity < .4) return;
         e.stopPropagation();
         onSelect('Aorta & Major Vessels (BodyParts3D)');
       }}
@@ -440,13 +495,14 @@ function VascularNetwork({
 }
 
 // Transparent Medical Body Skin Surface
-function BodySilhouette({ opacity = 0.12, visible = true }: { opacity: number; visible: boolean }) {
-  const { scene } = useGLTF('/models/body.glb');
+function BodySilhouette({ hd, opacity = 0.12, visible = true }: { hd:boolean; opacity: number; visible: boolean }) {
+  const { scene } = useGLTF(useDeferredValue(hd?'/models/high-detail/body.glb':'/models/body.glb'));
   const invalidate = useThree(s => s.invalidate);
   const copy = useMemo(() => {
     const clone = scene.clone(true);
     clone.traverse((o) => {
       if (o instanceof Mesh) {
+        prepareSurface(o);
         o.material = shellMaterial();
         o.renderOrder=2;
         o.raycast=()=>{};
@@ -467,11 +523,15 @@ function BodySilhouette({ opacity = 0.12, visible = true }: { opacity: number; v
   return visible ? <primitive object={copy} dispose={null} /> : null;
 }
 
+function shiftedBounds(bounds:Bounds,spacing:number):Bounds{
+  const center=new Vector3(...bounds.center);
+  return {...bounds,center:center.add(offset(center,spacing)).toArray()};
+}
 // Smooth Camera Controller
 function CameraRig({view,controls,rotating}:{view:View;controls:React.RefObject<CameraControlsType|null>;rotating:boolean}){
  const {camera,size,invalidate}=useThree();
  useEffect(()=>{const c=controls.current;if(!c||!(camera instanceof PerspectiveCamera))return;const center=new Vector3(...view.bounds.center);const distance=fitDistance(view.bounds.size,Math.max(.1,size.width/Math.max(1,size.height)),camera.fov);const direction=view.direction==='back'?new Vector3(0,0,-1):view.direction==='side'?new Vector3(1,0,0):new Vector3(0,0,1);const dest=center.clone().addScaledVector(direction,distance);void c.setLookAt(dest.x,dest.y,dest.z,center.x,center.y,center.z,!window.matchMedia('(prefers-reduced-motion: reduce)').matches);invalidate()},[camera,controls,size.width,size.height,view,invalidate]);
- useFrame((_,dt)=>{if(rotating)void controls.current?.rotate(dt*.25,0,false)});return null;
+ useFrame((_,dt)=>{if(rotating)void controls.current?.rotate(Math.min(dt,.06)*.22,0,false)});return null;
 }
 
 export interface AnatomyProps {
@@ -500,18 +560,30 @@ export default function Anatomy({
   const [showVascular, setShowVascular] = useState(true);
   const [showSkin, setShowSkin] = useState(true);
   const [showOrgans, setShowOrgans] = useState(true);
-  const [ghost, setGhost] = useState(false);
+  const [ghost, setGhost] = useState(!!selected);
   // VIBRANT_LOCAL_V1
   const [animate,setAnimate]=useState(false);
+  const time=useRef(0);
+  const [speed,setSpeed]=useState(1);
+  const [quality,setQuality]=useState<Quality>('auto');
+  const [immersive,setImmersive]=useState(false);
+  useEffect(()=>{
+    if(!immersive)return;
+    const exit=(e:KeyboardEvent)=>{if(e.key==='Escape')setImmersive(false)};
+    window.addEventListener('keydown',exit);
+    return ()=>window.removeEventListener('keydown',exit);
+  },[immersive]);
   const [labRows,setLabRows]=useState<LabRow[]>(initialLabRows);
   const [labFocus,setLabFocus]=useState<LabRow>();
   const [layer,setLayer]=useState(2);
+  const reveal = Math.max(0,layer-1);
+  const structure = 1-Math.abs(1-layer);
   const labByOrgan=useMemo(()=>{const map:Record<string,LabRow>={};const rank={unknown:-1,optimal:0,attention:1,elevated:2};for(const row of labRows)if(!map[row.organ]||rank[row.status]>rank[map[row.organ].status])map[row.organ]=row;return map},[labRows]);
   const [hotspots,setHotspots]=useState(true);
   const [systemMode,setSystemMode]=useState('all');
   const [disabledSystems,setDisabledSystems]=useState<Set<string>>(new Set());
   const [reducedMotion,setReducedMotion]=useState(false);
-  useEffect(()=>{const q=window.matchMedia('(prefers-reduced-motion: reduce)');const sync=()=>{setReducedMotion(q.matches);if(q.matches)setAnimate(false)};sync();q.addEventListener('change',sync);return()=>q.removeEventListener('change',sync)},[]);
+  useEffect(()=>{const q=window.matchMedia('(prefers-reduced-motion: reduce)');const sync=()=>{setReducedMotion(q.matches);if(q.matches){setAnimate(false);setRotating(false)}};sync();q.addEventListener('change',sync);return()=>q.removeEventListener('change',sync)},[]);
   const [inspectionOpen,setInspectionOpen]=useState(false);
   const [highDetailAvailable,setHighDetailAvailable]=useState(false);
   const [highDetail,setHighDetail]=useState(false);
@@ -556,13 +628,13 @@ export default function Anatomy({
       if (ORGAN_DATA[selected]) {
         const coord = ORGAN_DATA[selected].center;
         setView({
-          bounds: organBounds[selected] ?? { center: coord, size: [0.7, 0.7, 0.7] },
+          bounds: shiftedBounds(organBounds[selected] ?? { center: coord, size: [.7,.7,.7] },exploded),
           direction: 'front',
           revision: Date.now(),
         });
       }
     }
-  }, [selected]);
+  }, [selected, selected ? organBounds[selected] : null, exploded]);
 
   const activeOrgan = selected as Organ | null;
   const activeOrganMeta = activeOrgan ? organs[activeOrgan] : null;
@@ -570,7 +642,7 @@ export default function Anatomy({
   const isAbnormal = activeOrgan ? highlighted.includes(activeOrgan) : false;
 
   function chooseOrgan(id: string) {
-    setShowOrgans(true);setSystemMode('all');setDisabledSystems(new Set());setInternalSection(false);setGhost(true);setLabFocus(undefined);
+    setDetailMode(false);setLayer(2);setShowOrgans(true);setSystemMode('all');setDisabledSystems(new Set());setInternalSection(false);setGhost(true);setLabFocus(undefined);
     onSelect(id);
     setHidden((prev) => {
       const next = new Set(prev);
@@ -580,7 +652,7 @@ export default function Anatomy({
     if (ORGAN_DATA[id]) {
       const coord = ORGAN_DATA[id].center;
       setView({
-        bounds: organBounds[id] ?? { center: coord, size: [0.7, 0.7, 0.7] },
+        bounds: shiftedBounds(organBounds[id] ?? { center: coord, size: [.7,.7,.7] },exploded),
         direction: 'front',
         revision: Date.now(),
       });
@@ -600,10 +672,11 @@ export default function Anatomy({
   }
 
   function applySystem(mode:string){
-    setSystemMode(mode);onSelect(null);setIsolate(false);setHidden(new Set());setGhost(false);setExploded(0);setSection('none');setShowSkin(true);setShowSkeleton(mode==='all'||mode==='skeletal');setShowVascular(mode==='all'||mode==='circulatory');setShowOrgans(mode!=='skeletal');setView({bounds:whole,direction:'front',revision:Date.now()});
+    setLayer(2);setSystemMode(mode);onSelect(null);setIsolate(false);setHidden(new Set());setGhost(false);setExploded(0);setSection('none');setShowSkin(true);setShowSkeleton(mode==='all'||mode==='skeletal');setShowVascular(mode==='all'||mode==='circulatory');setShowOrgans(mode!=='skeletal');setView({bounds:whole,direction:'front',revision:Date.now()});
   }
   function restore() {
-    setSystemMode('all');setDisabledSystems(new Set());setAnimate(false);setHotspots(true);
+    setDetailMode(false);setLabFocus(undefined);
+    setSystemMode('all');setDisabledSystems(new Set());setAnimate(false);time.current=0;setOpacity(.14);setLayer(2);setHotspots(true);
     setHidden(new Set());
     setIsolate(false);
     setOpacity(0.14);
@@ -617,8 +690,8 @@ export default function Anatomy({
     setView({ bounds: whole, direction: 'front', revision: Date.now() });
   }
 
-  function zoom(factor:number){const ctl=controls.current;if(ctl)void ctl.dollyTo(Math.max(.08,Math.min(30,ctl.distance*factor)),true)}
-  function region(name:string){onSelect(null);setGhost(false);setIsolate(false);setDetailMode(false);setSystemMode('all');setDisabledSystems(new Set());setShowOrgans(true);setShowSkin(true);setShowSkeleton(true);setShowVascular(true);setHidden(new Set());setSection('none');setExploded(0);setLabFocus(undefined);if(name==='renal'){setView({bounds:organBounds.kidneys??{center:ORGAN_DATA.kidneys.center,size:[.85,.85,.7]},direction:'front',revision:Date.now()})}else if(name==='skeletal'){applySystem('skeletal')}else fitPreset(name==='thorax'?'chest':name==='abdomen'?'abdomen':'front')}
+  function zoom(factor:number){const ctl=controls.current;if(ctl)void ctl.dollyTo(Math.max(.08,Math.min(30,ctl.distance*factor)),!reducedMotion)}
+  function region(name:string){setLayer(2);onSelect(null);setGhost(false);setIsolate(false);setDetailMode(false);setSystemMode('all');setDisabledSystems(new Set());setShowOrgans(true);setShowSkin(true);setShowSkeleton(true);setShowVascular(true);setHidden(new Set());setSection('none');setExploded(0);setLabFocus(undefined);if(name==='renal'){setView({bounds:organBounds.kidneys??{center:ORGAN_DATA.kidneys.center,size:[.85,.85,.7]},direction:'front',revision:Date.now()})}else if(name==='skeletal'){applySystem('skeletal')}else fitPreset(name==='thorax'?'chest':name==='abdomen'?'abdomen':'front')}
   return (
     <div
       ref={root}
@@ -719,9 +792,25 @@ export default function Anatomy({
       <div className="atlas-vibrant-actions"><button type="button" onClick={()=>zoom(.75)} aria-label="Zoom in">＋ Zoom in</button><button type="button" onClick={()=>zoom(1.33)} aria-label="Zoom out">− Zoom out</button><button type="button" onClick={restore}>Reset full body</button></div>
       <details className="atlas-inspection-details"><summary>{hi?'अंग सूची':'Accessible organ index'}</summary><div className="atlas-vibrant-actions">{organKeys.map(k=><button type="button" key={k} onClick={()=>chooseOrgan(k)}>{atlasNames[k][hi?1:0]}</button>)}</div></details>
       <LabReportExplorer rows={labRows} onRows={r=>{setLabRows(r);setLabFocus(undefined);setGhost(false);onSelect(null);fitPreset('front')}} onFocus={r=>{setDetailMode(false);chooseOrgan(r.organ);setLabFocus(r);setGhost(true);setIsolate(false);setSection('none');setExploded(0)}}/>
-      <label className="atlas-layer-slider">Layer depth: {['Shell','Skeleton / vessels','Deep organs'][layer]} <input type="range" min={0} max={2} step={1} value={layer} onChange={e=>{const n=Number(e.target.value);setLayer(n);setShowSkin(true);setShowSkeleton(n===1);setShowVascular(n>=1);setShowOrgans(n===2);setSystemMode('all')}}/></label>
+      <label className="atlas-layer-slider">{hi?'परत':'Layer depth'} · {['Shell','Skeleton / vessels','Deep organs'][Math.round(layer)]}
+        <input type="range" min={0} max={2} step={.02} value={layer} onChange={e=>{
+          const depth=Number(e.target.value);
+          setLayer(depth);setShowSkin(true);setShowSkeleton(depth>0);setShowVascular(depth>0);
+          setShowOrgans(depth>1);setSystemMode('all');setIsolate(false);setGhost(false);
+          setDisabledSystems(new Set());
+        }}/>
+      </label>
       <nav className="atlas-vibrant-systems" aria-label={hi?'शारीरिक तंत्र':'Body systems'}>{[['all','Full body','पूरा शरीर'],['skeletal','Skeletal','कंकाल'],['digestive','Digestive','पाचन'],['circulatory','Circulatory','रक्त संचार'],['respiratory','Respiratory','श्वसन'],['nervous','Brain','मस्तिष्क']].map(([id,en,h])=><button type="button" key={id} aria-pressed={systemMode===id&&!detailMode} onClick={()=>{setDetailMode(false);applySystem(id)}}>{hi?h:en}</button>)}</nav>
-      <div className="atlas-vibrant-actions"><button type="button" aria-pressed={animate} disabled={reducedMotion} onClick={()=>setAnimate(v=>!v)}>{hi?'शैक्षिक गति':'Heartbeat & breathing'} {animate?'ON':'OFF'}</button><button type="button" aria-pressed={hotspots} onClick={()=>setHotspots(v=>!v)}>{hi?'अंग लेबल':'3D hotspots'}</button><button type="button" aria-pressed={ghost} onClick={()=>setGhost(v=>!v)}>{hi?'पारदर्शी दृश्य':'Ghost mode'}</button><button type="button" aria-pressed={exploded>0} onClick={()=>setExploded(v=>v>0?0:0.35)}>{hi?'अलग दृश्य':'Exploded view'}</button></div>
+      <div className="atlas-vibrant-actions"><button type="button" aria-pressed={animate} disabled={reducedMotion} onClick={()=>setAnimate(v=>!v)}>{hi?'शैक्षिक गति':'Heartbeat & breathing'} {animate?(hi?'रोकें':'· Pause'):(hi?'चलाएँ':'· Play')}</button><button type="button" aria-pressed={hotspots} onClick={()=>setHotspots(v=>!v)}>{hi?'अंग लेबल':'3D hotspots'}</button><button type="button" aria-pressed={ghost} onClick={()=>setGhost(v=>!v)}>{hi?'पारदर्शी दृश्य':'Ghost mode'}</button><button type="button" aria-pressed={exploded>0} onClick={()=>setExploded(v=>v>0?0:0.35)}>{hi?'अलग दृश्य':'Exploded view'}</button></div>
+      <div className="studio-playback">
+        <button disabled={reducedMotion} type="button" onClick={()=>{time.current=0;setAnimate(true)}}><RotateCcw size={14}/>{hi?'फिर चलाएँ':'Replay'}</button>
+        <label>{hi?'गति':'Speed'} <select disabled={reducedMotion} value={speed} onChange={e=>setSpeed(Number(e.target.value))}>
+          {[.25,.5,1,1.5,2].map(n=><option key={n} value={n}>{n}×</option>)}
+        </select></label>
+        <label>{hi?'गुणवत्ता':'Quality'} <select value={quality} onChange={e=>setQuality(e.target.value as Quality)}>
+          <option value="auto">Auto</option><option value="mobile">Mobile</option><option value="balanced">Balanced</option><option value="studio">Studio</option>
+        </select></label>
+      </div>
       {animate&&<small className="atlas-motion-notice">{hi?'शैक्षिक एनीमेशन, वास्तविक स्वास्थ्य माप नहीं।':'Illustrative motion · not measured patient physiology.'}</small>}
       <details className="atlas-inspection-details" open={inspectionOpen} onToggle={e=>setInspectionOpen(e.currentTarget.open)}><summary>{hi?'निरीक्षण उपकरण':'Inspection tools'}</summary><fieldset className="immersive-controls" style={{display:'flex',flexWrap:'wrap',gap:12,alignItems:'center',border:'1px solid #234739',borderRadius:10,padding:10}}>
         <legend>{hi ? 'इमर्सिव निरीक्षण' : 'Immersive inspection'}</legend>
@@ -854,7 +943,7 @@ export default function Anatomy({
         {['brain','lungs','liver','kidneys'].map(k=><button key={k} type="button" className="atlas-label-card" aria-pressed={selected===k} onClick={()=>chooseOrgan(k)} style={{borderLeftColor:atlasColors[k],'--organ-color':atlasColors[k]} as React.CSSProperties}><strong style={{color:atlasColors[k]}}>{atlasNames[k][hi?1:0]}</strong><span>{atlasDescriptions[k][hi?1:0]}</span></button>)}
       </aside>}
       <div
-        className="atlas-stage atlas-stage-v3"
+        className={'atlas-stage atlas-stage-v3'+(immersive?' studio-immersive':'')}
         style={{
           position: 'relative',
           width: '100%',
@@ -871,14 +960,14 @@ export default function Anatomy({
             useGLTF.clear('/models/body.glb');
             useGLTF.clear('/models/skeleton.glb');
             useGLTF.clear('/models/vascular.glb');
-            setHighDetail(false);
+            setHighDetail(false);setHighDetailAvailable(false);
             setReset((v) => v + 1);
           }}
         >
           <Canvas
             camera={{ position: [0, 0, 9], fov: 36, near: 0.005, far: 100 }}
-            dpr={[1, 1.25]}
-            frameloop={rotating || animate ? 'always' : 'demand'}
+            dpr={1}
+            frameloop={!reducedMotion && (rotating || animate) ? 'always' : 'demand'}
             gl={{ alpha: true, antialias: true, powerPreference: 'high-performance' }}
             onCreated={({gl})=>{gl.localClippingEnabled=true}}
             onPointerMissed={() => {
@@ -886,11 +975,12 @@ export default function Anatomy({
               setIsolate(false);
             }}
           >
+            <StudioDriver time={time} playing={animate&&!reducedMotion} speed={speed} quality={quality} focus={!!selected}/>
             {/* Reference-inspired medical studio lighting; realistic material detail remains visible. */}
-            <ambientLight intensity={0.65} color="#ffffff" />
+            <ambientLight intensity={0.28} color="#ffffff" />
             <hemisphereLight args={['#dceeff', '#344960', 0.65]} />
-            <directionalLight position={[4, 7, 5]} intensity={1.85} color="#fff5ee" />
-            <directionalLight position={[-4, 2, -4]} intensity={1.5} color="#c3e8ff" />
+            <directionalLight position={[4, 7, 5]} intensity={selected?2.15:2.55} color="#fff5ee" />
+            <directionalLight position={[-4, 2, -4]} intensity={2.35} color="#c3e8ff" />
             <directionalLight position={[0, -5, 2]} intensity={0.65} color="#ffffff" />
 
             <Suspense
@@ -913,28 +1003,29 @@ export default function Anatomy({
               }
             >
               {/* 1. Body Skin Surface */}
-              {showSkin&&<Suspense fallback={null}><BodySilhouette opacity={isolate ? 0 : opacity} visible={showSkin} /></Suspense>}
+              {showSkin&&<Suspense fallback={null}><BodySilhouette hd={highDetailAvailable&&(highDetail||quality==='studio')} opacity={isolate ? 0 : selected&&ghost ? opacity*.25 : opacity} visible={showSkin} /></Suspense>}
 
               {/* 2. Authentic Skeletal Thoracic Assembly from BodyParts3D */}
               {showSkeleton&&!isolate&&<Suspense fallback={null}><SkeletalAssembly
                 visible={showSkeleton && !isolate}
-                opacity={selected && ghost ? 0.025 : illuminated ? 0.065 : 0.65}
+                opacity={selected && ghost ? 0.012 : systemMode==='skeletal' ? .78 : .78*structure + reveal*(illuminated?.055:.65)}
                 onSelect={(name) => chooseOrgan('heart')} // Framing chest on rib click
               /></Suspense>}
 
               {/* 3. Authentic Vascular Tree from BodyParts3D */}
               {showVascular&&!isolate&&<Suspense fallback={null}><VascularNetwork
                 visible={showVascular && !isolate}
-                opacity={selected && ghost ? 0.06 : illuminated ? 0.24 : 0.92}
+                opacity={selected && ghost ? 0.035 : systemMode==='circulatory' ? .85 : .85*structure + reveal*(illuminated?.16:.92)}
                 onSelect={() => chooseOrgan('heart')}
               /></Suspense>}
 
               {/* 4. Visceral Organs (All 8 key organs) */}
               {showOrgans && organKeys.filter(k=>systemMode==='all'||(systemMode==='digestive'&&['liver','stomach','pancreas','intestines'].includes(k))||(systemMode==='circulatory'&&k==='heart')||(systemMode==='respiratory'&&k==='lungs')||(systemMode==='nervous'&&k==='brain' )).filter(k=>!disabledSystems.has(['heart','lungs'].includes(k)?'cardiopulmonary':['liver','stomach','pancreas','intestines'].includes(k)?'digestive':k==='kidneys'?'renal':'other')).map((k) => (
-                <Suspense key={k+(highDetail?'-hd':'')} fallback={null}><OrganGeometry
-                  key={k+(highDetail?'-hd':'')}
-                  url={(highDetail?'/models/high-detail/':'/models/') + k + '.glb'}
+                <Suspense key={k} fallback={null}><OrganGeometry
+                  key={k}
+                  url={(highDetailAvailable&&(highDetail||quality==='studio'||(selected===k&&quality!=='mobile'))?'/models/high-detail/':'/models/') + k + '.glb'}
                   organId={k}
+                  opacity={reveal}
                   color={atlasColors[k] ?? organs[k].color}
                   selected={selected}
                   hidden={hidden}
@@ -944,12 +1035,12 @@ export default function Anatomy({
                   labMode={labRows.length>0}
                   labRow={labByOrgan[k]}
                   labFocus={labFocus}
-                  animate={animate&&!reducedMotion}
-                  hotspot={hotspots&&labels&&section==='none'&&(selected===k||(!selected&&['brain','heart','liver','intestines'].includes(k)))}
+                  time={time} reduced={reducedMotion}
+                  hotspot={!immersive&&hotspots&&labels&&section==='none'&&(selected===k||(!selected&&['brain','heart','liver','intestines'].includes(k)))}
                   hi={hi}
                   ghost={ghost}
                   exploded={exploded}
-                  clipping={internalSection&&selected===k?[new Plane(new Vector3(1,0,0),-(organBounds[k]?.center[0]??ORGAN_DATA[k].center[0]))]:clipping}
+                  clipping={internalSection&&selected===k?[new Plane(new Vector3(1,0,0),-(organBounds[k]?shiftedBounds(organBounds[k],exploded).center[0]:ORGAN_DATA[k].center[0]))]:clipping}
                   highlighted={highlighted.includes(k)}
                   illuminated={illuminated}
                 /></Suspense>
@@ -959,12 +1050,17 @@ export default function Anatomy({
               {/* 6. Labels are rendered outside the canvas to avoid occlusion. */}
             </Suspense>
 
-            <CameraControls ref={controls} makeDefault minDistance={0.08} maxDistance={30} smoothTime={0.35} mouseButtons={{left:CameraControlsImpl.ACTION.ROTATE,middle:CameraControlsImpl.ACTION.DOLLY,right:CameraControlsImpl.ACTION.TRUCK,wheel:CameraControlsImpl.ACTION.DOLLY}} touches={{one:CameraControlsImpl.ACTION.TOUCH_ROTATE,two:CameraControlsImpl.ACTION.TOUCH_DOLLY_TRUCK,three:CameraControlsImpl.ACTION.TOUCH_TRUCK}} />
+            <CameraControls ref={controls} makeDefault minDistance={0.08} maxDistance={30} smoothTime={0.42} draggingSmoothTime={.095} dollySpeed={.84} restThreshold={.001} mouseButtons={{left:CameraControlsImpl.ACTION.ROTATE,middle:CameraControlsImpl.ACTION.DOLLY,right:CameraControlsImpl.ACTION.TRUCK,wheel:CameraControlsImpl.ACTION.DOLLY}} touches={{one:CameraControlsImpl.ACTION.TOUCH_ROTATE,two:CameraControlsImpl.ACTION.TOUCH_DOLLY_TRUCK,three:CameraControlsImpl.ACTION.TOUCH_TRUCK}} />
             <CameraRig view={view} controls={controls} rotating={rotating&&!reducedMotion}/>
           </Canvas>
         </ViewerBoundary>
 
-        <div className="atlas-cam-hud" aria-hidden="true">CAM 01 · ANATOMY</div><div className="atlas-zoom-hud"><button type="button" aria-label="Zoom in canvas" onClick={()=>zoom(.75)}>＋</button><button type="button" aria-label="Zoom out canvas" onClick={()=>zoom(1.33)}>−</button></div>
+        {selected&&labels&&hotspots&&!immersive&&!hidden.has(selected)&&showOrgans&&
+          <span className="studio-current" role="status">{atlasNames[selected]?.[hi?1:0]}</span>}
+        <button type="button" className="studio-focus" aria-pressed={immersive} onClick={()=>setImmersive(v=>!v)}>
+          {immersive ? <Minimize size={15}/> : <Maximize size={15}/>}
+          {immersive ? (hi?'बाहर':'Exit') : (hi?'पूर्ण स्क्रीन':'Immerse')}
+        </button>
         <button type="button" className="atlas-illumination-switch"
           aria-pressed={illuminated}
           onClick={() => setIlluminated((value) => !value)}
@@ -978,6 +1074,7 @@ export default function Anatomy({
 
         {/* Viewport Floating Controls: View Presets & Zoom Tools */}
         <div
+          className="studio-presets"
           style={{
             position: 'absolute',
             bottom: '12px',
@@ -990,7 +1087,7 @@ export default function Anatomy({
         >
           <button
             type="button"
-            onClick={() => fitPreset('front')}
+            onClick={() => region('full')}
             style={{
               padding: '5px 10px',
               borderRadius: '6px',
@@ -1060,6 +1157,7 @@ export default function Anatomy({
 
         {/* Floating Quick Camera Action Bar */}
         <div
+          className="studio-tools"
           style={{
             position: 'absolute',
             top: '12px',
@@ -1072,7 +1170,7 @@ export default function Anatomy({
         >
           <button
             type="button"
-            title="Zoom In"
+            title="Zoom In" aria-label="Zoom in canvas"
             onClick={() => zoom(0.8)}
             style={{
               padding: '8px',
@@ -1087,7 +1185,7 @@ export default function Anatomy({
           </button>
           <button
             type="button"
-            title="Zoom Out"
+            title="Zoom Out" aria-label="Zoom out canvas"
             onClick={() => zoom(1.25)}
             style={{
               padding: '8px',
@@ -1118,7 +1216,7 @@ export default function Anatomy({
           <button
             type="button"
             title="Auto Rotate Turntable"
-            onClick={() => setRotating(!rotating)}
+            disabled={reducedMotion} aria-pressed={rotating} onClick={() => setRotating(!rotating)}
             style={{
               padding: '8px',
               borderRadius: '8px',
