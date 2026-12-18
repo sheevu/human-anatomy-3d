@@ -495,7 +495,7 @@ export default function App(){
                 <div style={{borderTop:'1px solid #dce8df',paddingTop:'14px'}}>
                   <span style={{fontSize:'10px',color:'#6b8575',fontWeight:600,textTransform:'uppercase',letterSpacing:'1px',display:'flex',alignItems:'center',gap:'6px'}}>
                     <Building2 size={13}/>
-                    {hi ? '1-क्लिक टेस्ट लैब प्रीसेट:' : 'Or test with popular diagnostic lab panels:'}
+                    {hi ? 'उदाहरण रिपोर्ट · काल्पनिक मान' : 'Try a sample report · illustrative values'}
                   </span>
                   <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit, minmax(220px, 1fr))',gap:'10px',marginTop:'10px'}}>
                     {LAB_PRESETS.map(preset=>(

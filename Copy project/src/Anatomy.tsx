@@ -57,6 +57,7 @@ import {
   Clock,
   Sliders,
 } from 'lucide-react';
+import {HeartChambers,chambers,heartCenter} from './HeartChambers';
 import { organs } from './medical.js';
 import { systems, fitDistance, type AtlasPart, type AtlasManifest } from './atlas';
 import { StudioDriver, offset, motionScale, type Quality, type Timeline } from './AnatomyMotion';
@@ -83,7 +84,16 @@ const organKeys = Object.keys(organs) as Organ[];
 // Educational palette: colors identify anatomy, never clinical severity.
 const atlasColors: Record<string,string> = { brain:'#c99bf1', heart:'#f43e58', lungs:'#20b8eb', liver:'#ca652d', stomach:'#23c6ba', pancreas:'#ffcb55', kidneys:'#e45b87', intestines:'#8771e8' };
 const atlasNames: Record<string,[string,string]> = {brain:['Brain','मस्तिष्क'],heart:['Heart','हृदय'],lungs:['Lungs','फेफड़े'],liver:['Liver','यकृत'],stomach:['Stomach','आमाशय'],pancreas:['Pancreas','अग्न्याशय'],kidneys:['Kidneys','गुर्दे'],intestines:['Intestines','आंतें']};
-const atlasDescriptions: Record<string,[string,string]> = {brain:['Coordinates movement and thought.','विचार और गति का समन्वय।'],heart:['Pumps blood through the body.','शरीर में रक्त पंप करता है।'],lungs:['Exchange oxygen and carbon dioxide.','ऑक्सीजन और कार्बन डाइऑक्साइड का आदान-प्रदान।'],liver:['Processes nutrients and produces bile.','पोषक तत्वों का प्रसंस्करण और पित्त निर्माण।'],stomach:['Mixes and breaks down food.','भोजन को मिलाता और तोड़ता है।'],pancreas:['Produces digestive enzymes and hormones.','पाचक एंजाइम और हार्मोन बनाता है।'],kidneys:['Filter blood and regulate fluid balance.','रक्त छानते और तरल संतुलन रखते हैं।'],intestines:['Absorb nutrients and water.','पोषक तत्व और पानी अवशोषित करती हैं।']};
+const atlasDescriptions: Record<string,[string,string]> = {
+  brain:['The brain processes signals from your senses and coordinates movement, memory and thought.','मस्तिष्क इंद्रियों से मिले संकेतों को समझता है और गति, याददाश्त व सोच को नियंत्रित करता है।'],
+  heart:['Two upper chambers receive blood. Two lower chambers pump it to the lungs and body.','ऊपर के दो कक्ष रक्त लेते हैं। नीचे के दो कक्ष रक्त को फेफड़ों और शरीर में भेजते हैं।'],
+  lungs:['Tiny air sacs called alveoli pass oxygen into the blood and let carbon dioxide out.','फेफड़ों की छोटी वायु थैलियाँ रक्त में ऑक्सीजन पहुँचाती हैं और कार्बन डाइऑक्साइड बाहर निकालती हैं।'],
+  liver:['The liver makes bile to help digest fats. It also stores energy as glycogen.','यकृत वसा पचाने के लिए पित्त बनाता है और ग्लाइकोजन के रूप में ऊर्जा जमा करता है।'],
+  stomach:['Muscles mix food with acid and enzymes before it moves into the small intestine.','आमाशय की मांसपेशियाँ भोजन को अम्ल और एंजाइम से मिलाकर छोटी आंत में भेजती हैं।'],
+  pancreas:['The pancreas releases digestive enzymes into the small intestine and insulin into the blood.','अग्न्याशय छोटी आंत में पाचक एंजाइम और रक्त में इंसुलिन छोड़ता है।'],
+  kidneys:['Tiny filters called nephrons remove waste and extra water from the blood to make urine.','नेफ्रॉन नाम के छोटे फ़िल्टर रक्त से अपशिष्ट और अतिरिक्त पानी हटाकर मूत्र बनाते हैं।'],
+  intestines:['The small intestine absorbs most nutrients. The large intestine absorbs water and forms stool.','छोटी आंत अधिकतर पोषक तत्व सोखती है। बड़ी आंत पानी सोखती है और मल बनाती है।']
+};
 // HOLOGRAM_V2: illustrative microtexture, not fabricated anatomical structures.
 // These indexed BodyParts3D files ship without normals or UVs. Generate smooth
 // shared normals once on the cached geometry, without changing its topology.
@@ -619,6 +629,12 @@ export default function Anatomy({
   const [view, setView] = useState<View>({ bounds: whole, direction: 'front', revision: 0 });
   const [organBounds, setOrganBounds] = useState<Record<string, Bounds>>({});
 
+  const [inside,setInside]=useState(true);
+  const [chamber,setChamber]=useState(0);
+  const [slice,setSlice]=useState(false);
+  const showingHeart=selected==='heart'&&inside&&showOrgans;
+  const chamberView=useMemo<View>(()=>({bounds:{center:heartCenter,size:[.61,.63,.28]},direction:'front',revision:1}),[]);
+  useEffect(()=>{setInside(true);setSlice(false);setChamber(0)},[selected]);
   const controls = useRef<CameraControlsType | null>(null);
   const root = useRef<HTMLDivElement>(null);
 
@@ -658,6 +674,9 @@ export default function Anatomy({
   const isAbnormal = activeOrgan ? highlighted.includes(activeOrgan) : false;
 
   function chooseOrgan(id: string) {
+    setRotating(false);
+    setInside(true);
+    setSlice(false);
     setShowSkin(true);
     setLayer(2);setShowOrgans(true);setSystemMode('all');setDisabledSystems(new Set());setInternalSection(false);setGhost(true);setLabFocus(undefined);
     onSelect(id);
@@ -747,12 +766,12 @@ export default function Anatomy({
     >
 
       <div className="twin-title"><strong>{hi?'3D शरीर':'3D Digital Twin'}</strong>
-        <button type="button" disabled={reducedMotion} aria-pressed={animate} onClick={()=>setAnimate(v=>!v)}>{animate?(hi?'रोकें':'Pause'):(hi?'गति':'Play motion')}</button>
+        <button type="button" disabled={reducedMotion||showingHeart} aria-pressed={animate} onClick={()=>setAnimate(v=>!v)}>{animate?(hi?'रोकें':'Pause'):(hi?'गति':'Play motion')}</button>
       </div>
       <div className="twin-grid">
       <div className="atlas-reference-layout atlas-reference-premium">
       <div
-        className={'atlas-stage atlas-stage-v3 twin-viewport'+(immersive?' studio-immersive':'')}
+        className={'atlas-stage atlas-stage-v3 twin-viewport'+(selected?' reading-organ':'')+(showingHeart?' heart-mode':'')+(immersive?' studio-immersive':'')}
         style={{
           position: 'relative',
           width: '100%',
@@ -766,7 +785,7 @@ export default function Anatomy({
         <ViewerBoundary
           key={reset}
           retry={() => {
-            useGLTF.clear('/models/body.glb');
+            useGLTF.clear('/models/atlas/vessels.glb');setInside(false);useGLTF.clear('/models/body.glb');
             useGLTF.clear('/models/skeleton.glb');useGLTF.clear('/models/atlas/skeleton.glb');
             useGLTF.clear('/models/vascular.glb');
             setHighDetail(false);setHighDetailAvailable(false);
@@ -780,8 +799,7 @@ export default function Anatomy({
             gl={{ alpha: true, antialias: true, powerPreference: 'high-performance' }}
             onCreated={({gl})=>{gl.localClippingEnabled=true}}
             onPointerMissed={() => {
-              restore();
-              setIsolate(false);
+              if(!selected)restore();
             }}
           >
             <StudioDriver time={time} playing={animate&&!reducedMotion} speed={speed} quality={quality} focus={!!selected}/>
@@ -811,6 +829,7 @@ export default function Anatomy({
                 </Html>
               }
             >
+              {showingHeart?<HeartChambers active={chamber} choose={setChamber} cut={slice} labels={labels&&hotspots} hi={hi}/>:<>
               {/* 1. Body Skin Surface */}
               {showSkin&&<Suspense fallback={null}><BodySilhouette hd={highDetailAvailable&&((highDetail&&quality!=='mobile')||quality==='studio'||(immersive&&quality!=='mobile'))} opacity={isolate ? 0 : selected&&ghost ? opacity*.18 : opacity} visible={showSkin} /></Suspense>}
 
@@ -856,18 +875,32 @@ export default function Anatomy({
               ))}
 
 
-              {/* 6. Labels are rendered outside the canvas to avoid occlusion. */}
+              </>}
             </Suspense>
 
             <CameraControls ref={controls} makeDefault minDistance={0.08} maxDistance={30} smoothTime={0.42} draggingSmoothTime={.095} dollySpeed={.84} restThreshold={.001} mouseButtons={{left:CameraControlsImpl.ACTION.ROTATE,middle:CameraControlsImpl.ACTION.DOLLY,right:CameraControlsImpl.ACTION.TRUCK,wheel:CameraControlsImpl.ACTION.DOLLY}} touches={{one:CameraControlsImpl.ACTION.TOUCH_ROTATE,two:CameraControlsImpl.ACTION.TOUCH_DOLLY_TRUCK,three:CameraControlsImpl.ACTION.TOUCH_TRUCK}} />
-            <CameraRig view={view} controls={controls} rotating={rotating&&!reducedMotion}/>
+            <CameraRig view={showingHeart?chamberView:view} controls={controls} rotating={rotating&&!reducedMotion}/>
           </Canvas>
         </ViewerBoundary>
 
 
-        <div className="twin-hud" aria-live="polite">
+        {selected&&atlasNames[selected]?<section className="organ-note">
+          <div className="organ-heading">
+            <strong>{atlasNames[selected][+hi]}</strong>
+            {selected==='heart'&&<button type="button" onClick={()=>{setInside(v=>!v);setRotating(false)}}>{showingHeart?(hi?'बाहरी रूप':'Exterior'):(hi?'चार कक्ष':'Chambers')}</button>}
+            {showingHeart&&<button type="button" aria-pressed={slice} onClick={()=>setSlice(v=>!v)}>{hi?'कटाव':'Cutaway'}</button>}
+            <button type="button" onClick={restore}>{hi?'पूरा शरीर':'Full body'}</button>
+          </div>
+          {showingHeart&&<div className="chamber-keys">
+            {chambers.map((c,i)=><button type="button" key={c.id} aria-pressed={chamber===i} onClick={()=>setChamber(i)}
+              style={{'--accent':c.color} as React.CSSProperties}><b>{i+1}</b>{c.name[+hi]}</button>)}
+          </div>}
+          <p aria-live="polite">{showingHeart?chambers[chamber].info[+hi]:atlasDescriptions[selected][+hi]}</p>
+          {showingHeart&&<small>{hi?'समझने के लिए कक्ष अलग दिखाए गए हैं।':'Chambers shown apart for clarity.'}</small>}
+          {labFocus&&<small>{labFocus.biomarker} · {labFocus.value} {labFocus.unit} {labFocus.reference&&' · Ref '+labFocus.reference}</small>}
+        </section>:<div className="twin-hud" aria-live="polite">
           {labFocus?<><b>{labFocus.biomarker} · {labFocus.value} {labFocus.unit}</b><small>{labFocus.reference?'Ref '+labFocus.reference:''} {labFocus.organ==='general'?'No specific match':atlasNames[labFocus.organ]?.[hi?1:0]||labFocus.organ}</small></>:selected?atlasNames[selected]?.[hi?1:0]:systemMode==='skeletal'?(hi?'कंकाल':'Skeleton'):null}
-        </div>
+        </div>}
         <button type="button" className="studio-focus" aria-pressed={immersive} onClick={()=>setImmersive(v=>!v)}>
           {immersive ? <Minimize size={15}/> : <Maximize size={15}/>}
           {immersive ? (hi?'बाहर':'Exit') : (hi?'पूर्ण स्क्रीन':'Immerse')}
@@ -964,7 +997,7 @@ export default function Anatomy({
 
         {immersive&&<div className="twin-dock">
           {reportPanel}
-          {systemsBar}
+          {!selected&&systemsBar}
         </div>}
       </div>
       </div>

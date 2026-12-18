@@ -348,5 +348,9 @@ export const LAB_PRESETS = [
     lab: 'SRL Diagnostics',
     title: 'Executive Health Checkup & CBC',
     text: `Hemoglobin 11.2 g/dL 13.0-17.0\nFasting blood glucose 105 mg/dL 70-99\nTotal cholesterol 195 mg/dL <200\nSerum Creatinine 0.9 mg/dL 0.7-1.3\nSGPT (ALT) 32 U/L 7-56`
-  }
+  },
+  {id:'cardiac',lab:'Sample · Heart',title:'Cardiac lipid profile',text:'Total cholesterol 192 mg/dL <200\nHDL 52 mg/dL >40\nLDL 116 mg/dL <100\nTriglycerides 120 mg/dL <150'},
+  {id:'respiratory',lab:'Sample · Lungs',title:'Respiratory measurements',text:'SpO2 97 % 95-100\nFEV1 2.85 L\npCO2 39 mmHg 35-45'},
+  {id:'digestive',lab:'Sample · Digestion',title:'Digestive system panel',text:'Lipase 38 U/L 13-60\nAmylase 71 U/L 30-110\nH. pylori Negative\nFecal calprotectin 36 µg/g <50'},
+  {id:'skeletal',lab:'Sample · Bones',title:'Knee X-ray study',text:'X-ray knee\nStudy only. No image interpretation.'}
 ];

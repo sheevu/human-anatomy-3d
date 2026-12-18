@@ -5,7 +5,7 @@ import {
 } from 'lucide-react';
 import { api } from './api';
 import { recognize } from './ocr';
-import { reviewRows, parseReport, sampleText, LAB_PRESETS } from './medical.js';
+import { reviewRows, sampleText, LAB_PRESETS } from './medical.js';
 import type { Profile, Report, Row } from './types';
 
 export default function Scan({
@@ -23,12 +23,13 @@ export default function Scan({
   onCancel: () => void;
   initialText?: string;
 }) {
+  const preset=LAB_PRESETS.find(p=>p.text===initialText);
   const [phase, setPhase] = useState(initialText ? 1 : 0);
   const [text, setText] = useState(initialText);
   const [rows, setRows] = useState<Row[]>(() => initialText ? reviewRows(initialText) : []);
-  const [title, setTitle] = useState(initialText ? 'Diagnostic Health Panel' : '');
+  const [title, setTitle] = useState(preset?.title || (initialText ? 'Diagnostic Health Panel' : ''));
   const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
-  const [lab, setLab] = useState('Diagnostic Laboratory');
+  const [lab, setLab] = useState(preset?.lab || 'Diagnostic Laboratory');
   const [kind, setKind] = useState<Report['type']>('lab');
   const [imaging,setImaging]=useState(false);
   const [medicines, setMedicines] = useState('');
@@ -101,7 +102,7 @@ export default function Scan({
     setTitle(preset.title);
     setLab(preset.lab);
     setKind('lab');
-    setRows(parseReport(preset.text));
+    setRows(reviewRows(preset.text));
     setPhase(1);
     setVerified(false);
   }
@@ -270,7 +271,7 @@ export default function Scan({
             <div style={{ margin: '18px 0', borderTop: '1px solid #e5eee7', paddingTop: '16px' }}>
               <span className="eyebrow" style={{ color: '#257860', marginBottom: '8px' }}>
                 <Building2 size={13} />
-                {hi ? 'लोकप्रिय भारतीय टेस्ट लैब्स प्रीसेट:' : 'POPULAR DIAGNOSTIC LAB PRESETS:'}
+                {hi ? 'उदाहरण रिपोर्ट · काल्पनिक मान' : 'SAMPLE REPORTS · ILLUSTRATIVE VALUES'}
               </span>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '10px', marginTop: '8px' }}>
                 {LAB_PRESETS.map(p => (

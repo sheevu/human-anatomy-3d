@@ -22,3 +22,23 @@ test('do not overwrite OCR values, or assume missing ranges are normal',()=>{
  assert.equal(rangeStatus(r),'unknown');
  assert.equal(targetFor(r.name),'kidneys');
 });
+
+import {LAB_PRESETS} from '../src/medical.js';
+import {readFileSync} from 'node:fs';
+test('all four extra synthetic reports retain their rows and route correctly',()=>{
+ assert.deepEqual(LAB_PRESETS.slice(-4).map(p=>reviewRows(p.text).map(r=>targetFor(r.name))),[
+  ['heart','heart','heart','heart'],['lungs','lungs','lungs'],['pancreas','pancreas','stomach','intestines'],['skeletal']
+ ]);
+});
+test('four chamber labels match the original GLB mesh identifiers',()=>{
+ const dir=new URL('../public/models/atlas/',import.meta.url);
+ const {parts}=JSON.parse(readFileSync(new URL('manifest.json',dir),'utf8'));
+ const file=readFileSync(new URL('vessels.glb',dir));
+ const gltf=JSON.parse(file.subarray(20,20+file.readUInt32LE(12)));
+ const source=readFileSync(new URL('../src/HeartChambers.tsx',import.meta.url),'utf8');
+ for(const name of ['Right atrium','Left atrium','Left ventricle','Right ventricle']){
+   const part=parts.find(p=>p.name===name);
+   assert.ok(gltf.nodes.some(n=>n.name===part.id&&Number.isInteger(n.mesh)));
+   assert.ok(source.split("id:'"+part.id+"'")[1].split('info:')[0].includes(name));
+ }
+});
