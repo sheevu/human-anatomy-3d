@@ -1,4 +1,5 @@
-export type LabOrgan='liver'|'heart'|'kidneys'|'lungs'|'brain'|'pancreas';
+import {targetFor} from './medical.js';
+export type LabOrgan='general'|'skeletal'|'circulatory'|'stomach'|'intestines'|'liver'|'heart'|'kidneys'|'lungs'|'brain'|'pancreas';
 export type LabStatus='optimal'|'attention'|'elevated'|'unknown';
 export type Biomarker={biomarker:string;value:number;unit:string;refMin:number|null;refMax:number|null;labSource:string;testDate:string;id?:string;organId?:string;rawLine?:string};
 export type LabRow=Biomarker&{organ:LabOrgan;status:LabStatus};
@@ -11,7 +12,7 @@ const definitions:[string,LabOrgan,string[]][]=[
 const aliases=Object.fromEntries(definitions.flatMap(([id,organ,names])=>names.map(name=>[normalize(name),{id,organ}])));
 export const biomarkerMap=Object.fromEntries(Object.entries(aliases).map(([k,v])=>[k,v.organ])) as Record<string,LabOrgan>;
 export const canonicalKey=(key:string)=>aliases[key]?.id||key;
-export const meshIds:Record<LabOrgan,string>={liver:'liver_mesh',heart:'heart_mesh',kidneys:'kidney_left',lungs:'lungs_mesh',brain:'brain_mesh',pancreas:'pancreas_mesh'};
+export const meshIds:Record<LabOrgan,string>={general:'body',skeletal:'skeleton',circulatory:'vascular',stomach:'stomach',intestines:'intestines',liver:'liver_mesh',heart:'heart_mesh',kidneys:'kidney_left',lungs:'lungs_mesh',brain:'brain_mesh',pancreas:'pancreas_mesh'};
 export const statusColors:Record<LabStatus,string>={optimal:'#00f0ff',attention:'#ffaa00',elevated:'#ff3b5c',unknown:'#9caeb8'};
 export function classify(r:Biomarker):LabStatus{
  const lo=r.refMin,hi=r.refMax;
@@ -32,7 +33,7 @@ export function parseLab(input:unknown):LabRow[]{
  const row=x as Biomarker;
  if(row.refMin!==null&&row.refMax!==null&&row.refMin>=row.refMax)throw Error('Invalid range');
  if(!/^\d{4}-\d{2}-\d{2}$/.test(row.testDate)||!Number.isFinite(Date.parse(row.testDate))||new Date(row.testDate).toISOString().slice(0,10)!==row.testDate)throw Error('Invalid date');
- const key=normalize(row.biomarker),organ=biomarkerMap[key];if(!organ)throw Error('Unsupported biomarker: '+row.biomarker);
+ const key=normalize(row.biomarker),organ=targetFor(row.biomarker) as LabOrgan;
  return {...row,id:canonicalKey(key),organId:meshIds[organ],organ,status:classify(row)};
  });
 }

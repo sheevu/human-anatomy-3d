@@ -214,8 +214,8 @@ export function organFor(name) {
   const n = String(name || '').toLowerCase().trim().replace(/\s+/g,' ');
   if (/^(tsh|thyroid.*|free t[34]|total t[34]|t[34]|cortisol|vitamin b12)$/.test(n)) return null; // thyroid mesh not yet in whole-body registry
   if (/^(fasting (blood )?(glucose|sugar)|post[- ]prandial (blood )?(glucose|sugar)|random (blood )?(glucose|sugar)|blood (glucose|sugar)|glucose|hba1c|hemoglobin a1c|insulin|c-peptide|fbs|ppbs)$/.test(n)) return 'pancreas';
-  if (/^(alt|ast|sgpt|sgot|sgpt \(alt\)|sgot \(ast\)|alanine aminotransferase|aspartate aminotransferase|total bilirubin|direct bilirubin|bilirubin|alkaline phosphatase|ggt|gamma gt)$/.test(n)) return 'liver';
-  if (/^(serum creatinine|creatinine|egfr|gfr|blood urea nitrogen|urea|bun|urine microalbumin)$/.test(n)) return 'kidneys';
+  if (/^(alt|ast|sgpt|sgot|sgpt \(alt\)|sgot \(ast\)|alanine aminotransferase|aspartate aminotransferase|alt \(sgpt\)|ast \(sgot\)|serum bilirubin|total bilirubin|direct bilirubin|bilirubin|alkaline phosphatase|ggt|gamma gt)$/.test(n)) return 'liver';
+  if (/^(serum creatinine|creatinine|egfr|gfr|blood urea nitrogen|serum urea|urea|blood urea nitrogen \(bun\)|bun|urine microalbumin)$/.test(n)) return 'kidneys';
   if (/^(total cholesterol|cholesterol|ldl|ldl cholesterol|hdl|hdl cholesterol|triglycerides|vldl|troponin|apob|blood pressure)$/.test(n)) return 'heart';
   if (/^(spo2|oxygen saturation|pco2|po2|fev1)$/.test(n)) return 'lungs';
   if (/^(gastrin|h\.?\s*pylori|pepsinogen)$/.test(n)) return 'stomach';
@@ -253,20 +253,34 @@ export function rangeStatus(row) {
   return 'unknown';
 }
 
+// Route only by reviewed study/test names. A body layer is educational context.
+export function isSkeletal(name) {
+  return /\b(?:x[\s-]?ray|cxr|radiograph(?:y|s)?|dexa|dxa|bmd|bone(?:s| density)?|skeletal|osteocalcin|fracture|femur|tibia|spine|vertebrae|skull|rib[s]?)\b|एक्स[ -]?रे|हड्डी|अस्थि/i.test(name);
+}
+
+export function targetFor(name) {
+  if (isSkeletal(name)) return 'skeletal';
+  if (/^(cbc|complete blood count|ha?emoglobin|hb|rbc|wbc|platelets?( count)?|ha?ematocrit|pcv|mcv|mchc?|tlc)$/i.test(name.trim())) return 'circulatory';
+  return organFor(name) || 'general';
+}
+
 export function parseReport(text) {
   const rows = [];
-  if (!text) return rows;
-  for (const line of text.split(/\r?\n/)) {
-    const match = line.trim().match(/^([A-Za-z][A-Za-z0-9 ()/%.,-]{1,65}?)\s+([-+]?\d*\.?\d+)\s+([a-zA-Zµμ%/\d.^]+)\s+(<?=?\s*\d*\.?\d+\s*[-–—]\s*\d*\.?\d+|[<>≤≥]=?\s*\d*\.?\d+)\s*$/);
-    if (match) {
-      rows.push({
-        name: match[1].trim(),
-        value: match[2],
-        unit: match[3],
-        range: match[4]
-      });
-    }
+  for (const raw of String(text || '').split(/\r?\n/)) {
+    const line=raw.trim().replace(/\s+/g,' ');
+    const m=line.match(/^([\p{L}][\p{L}\p{M}0-9 ()/%.,+\-]{0,98}?)\s*[:=]?\s+([<>≤≥]?[+-]?\d*\.?\d+|positive|negative|reactive|non[- ]?reactive|not detected|detected)(?:\s+([a-zA-Zµμ%/\d.^×*]+))?(?:\s*\|?\s+(-?\d*\.?\d+\s*(?:[-–—]|to)\s*-?\d*\.?\d+|[<>≤≥]=?\s*-?\d*\.?\d+))?$/iu);
+    if (!m || /^(age|page|id|date|patient id|sample id|lab id|phone|mobile|ref no|bill no)$/i.test(m[1])) continue;
+    if (!m[3]&&!m[4]&&targetFor(m[1])==='general'&&!/[:=]|positive|negative|reactive|detected/i.test(line)) continue;
+    rows.push({name:m[1].trim(),value:m[2],unit:m[3]||'',range:m[4]||''});
   }
+  return rows;
+}
+
+export function reviewRows(text, extracted=[], imaging=false) {
+  const rows=extracted.length ? [...extracted] : parseReport(text);
+  const heading=String(text).split(/\r?\n/).find(l=>/^\s*(?:(?:study|exam|procedure)\s*:\s*)?(?:x[ -]?ray|cxr|dxa|dexa|radiograph|bone density|एक्स[ -]?रे)/i.test(l));
+  if ((heading||imaging)&&!rows.some(r=>isSkeletal(r.name)))
+    rows.unshift({name:heading?.trim().slice(0,100)||'X-ray',value:'Study only',unit:'',range:''});
   return rows;
 }
 

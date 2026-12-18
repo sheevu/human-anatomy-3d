@@ -5,7 +5,7 @@ import {
 } from 'lucide-react';
 import { api } from './api';
 import { recognize } from './ocr';
-import { parseReport, sampleText, LAB_PRESETS } from './medical.js';
+import { reviewRows, parseReport, sampleText, LAB_PRESETS } from './medical.js';
 import type { Profile, Report, Row } from './types';
 
 export default function Scan({
@@ -25,11 +25,12 @@ export default function Scan({
 }) {
   const [phase, setPhase] = useState(initialText ? 1 : 0);
   const [text, setText] = useState(initialText);
-  const [rows, setRows] = useState<Row[]>(() => initialText ? parseReport(initialText) : []);
+  const [rows, setRows] = useState<Row[]>(() => initialText ? reviewRows(initialText) : []);
   const [title, setTitle] = useState(initialText ? 'Diagnostic Health Panel' : '');
   const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
   const [lab, setLab] = useState('Diagnostic Laboratory');
   const [kind, setKind] = useState<Report['type']>('lab');
+  const [imaging,setImaging]=useState(false);
   const [medicines, setMedicines] = useState('');
   const [file, setFile] = useState<File | null>(null);
   const [fileId, setFileId] = useState<string | null>(null);
@@ -51,8 +52,8 @@ export default function Scan({
 
       if (targetFile) {
         if (targetFile.size > 15 * 1024 * 1024) throw Error('Maximum file size is 15 MB');
-        let id = fileId;
-        if (!id && targetFile.type !== 'text/plain' && !targetFile.name.endsWith('.txt')) {
+        let id = fileToUse ? null : fileId;
+        if ((useAI || !localStorage.getItem('vs_guest_user')) && !id && targetFile.type !== 'text/plain' && !targetFile.name.endsWith('.txt')) {
           id = (await api.upload(profile.id, targetFile)).id;
           setFileId(id);
         }
@@ -67,12 +68,12 @@ export default function Scan({
         }
       }
 
-      if (!raw.trim() && !result?.rows.length) {
+      if (!imaging && !raw.trim() && !result?.rows.length) {
         throw Error(hi ? 'कृपया पढ़ने योग्य रिपोर्ट जोड़ें या टेक्स्ट पेस्ट करें।' : 'Add a readable report or enter its text first.');
       }
 
       setText(raw);
-      setRows(result?.rows || parseReport(raw));
+      setRows(kind==='lab'?reviewRows(raw,result?.rows,imaging):[]);
       if (!title) setTitle(targetFile?.name.replace(/\.[^.]+$/, '') || 'Health report');
       setPhase(1);
       setVerified(false);
@@ -306,6 +307,7 @@ export default function Scan({
               </select>
             </label>
 
+            <label hidden={kind!=='lab'}><input type="checkbox" checked={imaging} onChange={e=>setImaging(e.target.checked)}/> X-ray / bone study · use skeleton view. Only printed text is read.</label>
             <label>
               {hi ? 'या रिपोर्ट का टेक्स्ट पेस्ट करें' : 'Or Paste Report Text Manually'}
               <textarea
@@ -320,7 +322,7 @@ export default function Scan({
               <button
                 type="button"
                 className="primary"
-                disabled={!!busy || (!file && !text.trim())}
+                disabled={!!busy || (!imaging && !file && !text.trim())}
                 onClick={() => extract(false)}
               >
                 <ScanLine size={17} />
@@ -393,7 +395,7 @@ export default function Scan({
             <div>
               <h2>{hi ? 'हर परिणाम की जांच करें व पुष्टि करें' : 'Verify Extracted Test Results'}</h2>
               <p className="muted" style={{ margin: '2px 0 0', fontSize: '11px' }}>
-                {hi ? '3D एनाटॉमी में अंग हाइलाइट करने से पहले मानों का मिलान करें' : 'Results will highlight affected organs in 3D Anatomy'}
+                {hi ? '3D एनाटॉमी में अंग हाइलाइट करने से पहले मानों का मिलान करें' : 'Check each row against the original. Add any missing results.'}
               </p>
             </div>
             <span className="tag amber">{hi ? 'सत्यापन आवश्यक' : 'Review Required'}</span>
@@ -491,6 +493,7 @@ export default function Scan({
               value={text}
               onChange={e => { setText(e.target.value); setVerified(false); }}
             />
+            {kind==='lab'&&<button type="button" className="secondary" onClick={()=>{setRows(reviewRows(text,[],imaging));setVerified(false)}}>Replace rows from corrected text</button>}
           </details>
 
           <label className="check verification" style={{ marginTop: '18px' }}>
@@ -520,7 +523,7 @@ export default function Scan({
             <button
               type="submit"
               className="primary"
-              disabled={!verified || !!busy || (kind === 'lab' && !rows.length)}
+              disabled={!verified || !!busy || (kind === 'lab' && (!rows.length || rows.some(r=>!r.name.trim()||!r.value.trim())))}
             >
               <CheckCircle2 size={17} />
               {hi ? 'सत्यापित रिपोर्ट सहेजें व 3D में देखें' : 'Save & View in 3D Anatomy'}

@@ -1,4 +1,5 @@
-import {biomarkerMap,normalize,meshIds,canonicalKey,type Biomarker} from './biomarkerMap';
+import {targetFor} from './medical.js';
+import {type LabOrgan,normalize,meshIds,canonicalKey,type Biomarker} from './biomarkerMap';
 export interface BiomarkerEntry {id:string;biomarker:string;organId:string;value:number;unit:string;refMin:number|null;refMax:number|null;rawLine:string}
 export interface ParsedLabReport {biomarkers:BiomarkerEntry[];warnings:string[]}
 const num='[+-]?(?:\\d+(?:\\.\\d+)?|\\.\\d+)';
@@ -15,7 +16,7 @@ function range(s:string):[number|null,number|null]{
  throw Error('Unsupported reference range; use explicit inclusive bounds');
 }
 function entry(name:string,v:string,unit:string,min:number|null,max:number|null,rawLine:string):BiomarkerEntry{
- const key=normalize(name),organ=biomarkerMap[key];if(!organ)throw Error('Unsupported biomarker: '+name);
+ const key=normalize(name),organ=targetFor(name) as LabOrgan;if(!name.trim())throw Error('Missing test name');
  if(!unit.trim()||unit.length>50)throw Error('Missing or invalid unit');
  if(min!==null&&max!==null&&min>=max)throw Error('Invalid reference bounds');
  return {id:canonicalKey(key),biomarker:name.trim(),organId:meshIds[organ],value:number(v),unit:unit.trim(),refMin:min,refMax:max,rawLine};

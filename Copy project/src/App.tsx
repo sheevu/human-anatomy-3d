@@ -145,6 +145,7 @@ export default function App(){
   const [page,setPage]=useState<Page>('overview');
   const [profiles,setProfiles]=useState<Profile[]>([]);
   const [active,setActive]=useState('');
+  const [chatReport,setChatReport]=useState<Report|null>(null);
   const [timelineDate,setTimelineDate]=useState('');
   const [reports,setReports]=useState<Report[]>([]);
   const [report,setReport]=useState<Report|null>(null);
@@ -199,6 +200,7 @@ export default function App(){
   useEffect(()=>{
     let alive=true;
     setReports([]);
+    setChatReport(null);
     setReport(null);
     setDiabetesRecords([]);
     setShowOrganModal(false);
@@ -221,6 +223,8 @@ export default function App(){
   }
 
   function navigate(p:Page){
+    if(p==='chat')setChatReport(page==='detail'?report:null);
+    if(p==='anatomy'&&page!=='chat')setSelected(null);
     setPage(p);
     setMobile(false);
     setError('');
@@ -229,8 +233,9 @@ export default function App(){
 
   function openReport(r:Report){
     setReport(r);
-    const affected=r.rows.map(x=>organFor(x.name)).find(Boolean)||null;
-    setSelected(affected);
+
+    setSelected(null);
+    setShowOrganModal(false);
     navigate('detail');
   }
 
@@ -238,11 +243,6 @@ export default function App(){
     const p=await api.profiles();
     setProfiles(p);
     if(!p.some(x=>x.id===active))switchProfile(p[0]?.id||'');
-  }
-
-  function handleSelectOrgan(org:string|null){
-    setSelected(org);
-    setShowOrganModal(Boolean(org));
   }
 
   function quickLaunchPreset(preset:typeof LAB_PRESETS[0]){
@@ -262,26 +262,28 @@ export default function App(){
 
   const rows=reports[0]?.rows||[];
   const discuss=rows.filter(r=>['high','low'].includes(rangeStatus(r))).length;
-  const timelineReports=reports.filter(r=>r.verified && r.type==='lab').sort((a,b)=>a.date.localeCompare(b.date));
+  const timelineReports=reports.filter(r=>r.verified && r.type==='lab').reverse().sort((a,b)=>a.date.localeCompare(b.date));
   const timelineDates=[...new Set(timelineReports.map(r=>r.date))];
   const snapshot=timelineDate?timelineReports.filter(r=>r.date===timelineDate):[];
-  const currentRows=page==='detail'?report?.rows||[]:timelineDate?snapshot.flatMap(r=>r.rows):rows;
+  const visibleReports=page==='detail'?(report?[report]:[]):timelineDate?snapshot:timelineReports.slice(-1);
+  const currentRows=visibleReports.flatMap(r=>r.rows);
   const highlighted=[...new Set(currentRows.filter(r=>['high','low'].includes(rangeStatus(r))).map(r=>organFor(r.name)).filter(Boolean))] as string[];
 
   const viewer=(
     <Suspense fallback={<div className="empty">{hi?'3D एटलस लोड हो रहा है…':'Loading the anatomy explorer…'}</div>}>
-      {page!=='detail' && timelineDates.length>0 && <div className="timeline-controls" style={{padding:12,display:'flex',flexWrap:'wrap',gap:10,alignItems:'center'}}><label>{hi?'रिपोर्ट की तारीख':'Report date'} <select value={timelineDate} onChange={e=>setTimelineDate(e.target.value)}><option value="">{hi?'नवीनतम':'Latest'}</option>{timelineDates.map(d=><option key={d} value={d}>{d}</option>)}</select></label>{timelineDates.length>1 && <input type="range" aria-label="Report timeline" min={0} max={timelineDates.length-1} value={timelineDate?Math.max(0,timelineDates.indexOf(timelineDate)):timelineDates.length-1} onChange={e=>setTimelineDate(timelineDates[Number(e.target.value)])}/>}</div>}
+      {page!=='detail' && timelineDates.length>0 && <div className="timeline-controls" style={{padding:12,display:'flex',flexWrap:'wrap',gap:10,alignItems:'center'}}><label>{hi?'रिपोर्ट की तारीख':'Report date'} <select value={timelineDate} onChange={e=>{setSelected(null);setTimelineDate(e.target.value)}}><option value="">{hi?'नवीनतम':'Latest'}</option>{timelineDates.map(d=><option key={d} value={d}>{d}</option>)}</select></label>{timelineDates.length>1 && <input type="range" aria-label="Report timeline" min={0} max={timelineDates.length-1} value={timelineDate?Math.max(0,timelineDates.indexOf(timelineDate)):timelineDates.length-1} onChange={e=>{setSelected(null);setTimelineDate(timelineDates[Number(e.target.value)])}}/>}</div>}
       <Anatomy
-        key={active}
+        key={[active,...visibleReports.map(r=>r.id)].join(':')}
+        reports={visibleReports}
         hi={hi}
         selected={selected}
-        onSelect={handleSelectOrgan}
+        onSelect={setSelected}
         highlighted={highlighted}
         large={page==='anatomy'}
         onOpenCareModal={()=>setShowOrganModal(true)}
         onOpenChatWithOrgan={()=>navigate('chat')}
       />
-      {selected && showOrganModal && <EvidenceDrawer hi={hi} organ={selected} reports={page==='detail'?(report?[report]:[]):timelineDate?snapshot:reports.slice(0,1)} onClose={()=>setShowOrganModal(false)}/>}
+      {selected && showOrganModal && <EvidenceDrawer hi={hi} organ={selected} reports={visibleReports} onClose={()=>setShowOrganModal(false)}/>}
     </Suspense>
   );
 
@@ -385,7 +387,7 @@ export default function App(){
               </select>
             </div>
             <div style={{display:'flex',gap:'14px',alignItems:'center'}}>
-              {user.kycVerified ? (
+              {user.isGuest ? null : user.kycVerified ? (
                 <span style={{color:'#207761',fontSize:'10px',fontWeight:600,display:'flex',alignItems:'center',gap:'4px'}}>
                   <UserCheck size={14}/>
                   {hi ? 'KYC सत्यापित' : 'KYC Verified'}
@@ -694,7 +696,7 @@ export default function App(){
                     <h2>{hi?'आपके परिणामों का अर्थ व अंग संबंध':'Understanding your results & organs'}</h2>
                     <CheckCircle2 size={19}/>
                   </div>
-                  <p className="muted">{hi?'असामान्य मानों से जुड़े अंगों को 3D मॉडल में देखने के लिए नीचे क्लिक करें।':'Click an affected organ to zoom in and read recommended care.'}</p>
+                  <p className="muted">{hi?'असामान्य मानों से जुड़े अंगों को 3D मॉडल में देखने के लिए नीचे क्लिक करें।':'Select any result in the viewer for its anatomy context.'}</p>
 
                   {report.rows.map((r,i)=>{
                     const info=insight(r,hi);
@@ -711,9 +713,9 @@ export default function App(){
                         </div>
                         <p>{info.text}</p>
                         {info.organ&&(
-                          <button className="organ-link" onClick={()=>{handleSelectOrgan(info.organ)}}>
+                          <button className="organ-link" onClick={()=>{setSelected(info.organ);document.querySelector('.anatomy')?.scrollIntoView({block:'start'})}}>
                             <HeartPulse size={15}/>
-                            {hi?'शरीर में देखें व उपचार जानें':'Explore 3D & Recommended Care'} ({organs[info.organ as keyof typeof organs][hi?'hi':'en']})
+                            {hi?'शरीर में देखें व उपचार जानें':'View in 3D'} ({organs[info.organ as keyof typeof organs][hi?'hi':'en']})
                             <ArrowRight size={14}/>
                           </button>
                         )}
@@ -793,7 +795,7 @@ export default function App(){
 
                   <hr/>
                   <h3>{hi?'आपकी हाल की रिपोर्ट से':'From your latest report'}</h3>
-                  {rows.filter(r=>organFor(r.name)===selected).map((r,i)=>(
+                  {currentRows.filter(r=>selected&&organFor(r.name)===selected).map((r,i)=>(
                     <div className="mini-finding" key={i}>
                       <strong>{r.name}</strong>
                       <p>{r.value} {r.unit}</p>
@@ -837,7 +839,9 @@ export default function App(){
               </div>
               <Chat
                 profile={profile}
-                latestReport={report || reports[0]}
+                key={active}
+                latestReport={chatReport || visibleReports.at(-1)}
+                onNavigate={p=>{if(p==='anatomy'&&chatReport)openReport(chatReport);else navigate(p)}}
                 initialHi={hi}
               />
             </div>
@@ -897,7 +901,7 @@ export default function App(){
                     <div>
                       <dt>User KYC Verification</dt>
                       <dd>
-                        {user.kycVerified ? (
+                        {user.isGuest ? null : user.kycVerified ? (
                           <span style={{color:'#207761',fontWeight:600}}>Verified ({user.kyc?.nationality || 'Indian'}, {user.kyc?.country || 'India'})</span>
                         ) : (
                           <button className="primary" style={{minHeight:'28px',padding:'4px 10px',fontSize:'10px'}} onClick={()=>setShowKYC(true)}>
@@ -978,7 +982,7 @@ export default function App(){
       </div>
 
       {/* Floating Chat Trigger Button */}
-      {page!=='chat'&&(
+      {!['chat','detail','anatomy','overview','scan'].includes(page)&&(
         <button
           className="floating-chat-trigger"
           aria-label="Open AI Health Assistant"

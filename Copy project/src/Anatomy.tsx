@@ -1,6 +1,6 @@
 import {
   Component,
-  lazy,
+
   Suspense,
   useCallback, useDeferredValue,
   useEffect,
@@ -59,11 +59,20 @@ import {
 } from 'lucide-react';
 import { organs } from './medical.js';
 import { systems, fitDistance, type AtlasPart, type AtlasManifest } from './atlas';
-import { DeepAnatomyModal } from './DeepAnatomyModal';
 import { StudioDriver, offset, motionScale, type Quality, type Timeline } from './AnatomyMotion';
-const DetailedAtlasExplorer=lazy(()=>import('./DetailedAtlasExplorer'));
-import LabReportExplorer from './LabReportExplorer';
-import {statusColors,rangeLabel,type LabRow} from './biomarkerMap';
+import {statusColors,rangeLabel,type LabRow as OfflineRow,type LabStatus} from './biomarkerMap';
+import type {Report} from './types';
+import {rangeStatus,targetFor,isSkeletal} from './medical.js';
+
+type LabRow={biomarker:string;value:string|number;unit:string;organ:string;status:LabStatus;labSource:string;testDate:string;reference:string};
+function results(reports:Report[],offline:OfflineRow[]):LabRow[]{
+  return [...reports.filter(r=>r.verified&&r.type==='lab').flatMap(r=>r.rows.map(row=>{
+    const status=rangeStatus(row);
+    return {biomarker:row.name,value:row.value,unit:row.unit,organ:targetFor(row.name),
+      status:(status==='within'?'optimal':status==='unknown'?'unknown':'attention') as LabStatus,
+      reference:row.range,labSource:r.lab,testDate:r.date};
+  })),...offline.map(row=>({...row,reference:rangeLabel(row),organ:targetFor(row.biomarker)}))];
+}
 
 type Organ = keyof typeof organs;
 type Bounds = { center: [number, number, number]; size: [number, number, number] };
@@ -72,7 +81,7 @@ type View = { bounds: Bounds; direction: 'front' | 'back' | 'side' | 'chest' | '
 const whole: Bounds = { center: [0, -0.14, 0], size: [1.94, 4.8, 0.82] };
 const organKeys = Object.keys(organs) as Organ[];
 // Educational palette: colors identify anatomy, never clinical severity.
-const atlasColors: Record<string,string> = { brain:'#c99bf1', heart:'#f43e58', lungs:'#20b8eb', liver:'#e68a32', stomach:'#23c6ba', pancreas:'#ffcb55', kidneys:'#e45b87', intestines:'#8771e8' };
+const atlasColors: Record<string,string> = { brain:'#c99bf1', heart:'#f43e58', lungs:'#20b8eb', liver:'#ca652d', stomach:'#23c6ba', pancreas:'#ffcb55', kidneys:'#e45b87', intestines:'#8771e8' };
 const atlasNames: Record<string,[string,string]> = {brain:['Brain','मस्तिष्क'],heart:['Heart','हृदय'],lungs:['Lungs','फेफड़े'],liver:['Liver','यकृत'],stomach:['Stomach','आमाशय'],pancreas:['Pancreas','अग्न्याशय'],kidneys:['Kidneys','गुर्दे'],intestines:['Intestines','आंतें']};
 const atlasDescriptions: Record<string,[string,string]> = {brain:['Coordinates movement and thought.','विचार और गति का समन्वय।'],heart:['Pumps blood through the body.','शरीर में रक्त पंप करता है।'],lungs:['Exchange oxygen and carbon dioxide.','ऑक्सीजन और कार्बन डाइऑक्साइड का आदान-प्रदान।'],liver:['Processes nutrients and produces bile.','पोषक तत्वों का प्रसंस्करण और पित्त निर्माण।'],stomach:['Mixes and breaks down food.','भोजन को मिलाता और तोड़ता है।'],pancreas:['Produces digestive enzymes and hormones.','पाचक एंजाइम और हार्मोन बनाता है।'],kidneys:['Filter blood and regulate fluid balance.','रक्त छानते और तरल संतुलन रखते हैं।'],intestines:['Absorb nutrients and water.','पोषक तत्व और पानी अवशोषित करती हैं।']};
 // HOLOGRAM_V2: illustrative microtexture, not fabricated anatomical structures.
@@ -93,7 +102,7 @@ function anatomyMaterial(color:string, id:string, baked:boolean) {
   material.onBeforeCompile=shader=>{
     shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
       float edge = pow(1.0-saturate(dot(normal,normalize(vViewPosition))), 2.5);
-      outgoingLight += diffuseColor.rgb * (0.07 + 0.36 * edge);
+      outgoingLight += diffuseColor.rgb * (0.035 + 0.32 * edge);
       #include <opaque_fragment>
     `);
   };
@@ -106,7 +115,7 @@ function shellMaterial() {
     vertexShader:`varying vec3 n; varying vec3 v; void main(){vec4 p=modelViewMatrix*vec4(position,1.0);n=normalize(normalMatrix*normal);v=-p.xyz;gl_Position=projectionMatrix*p;}`,
     fragmentShader:`uniform vec3 tint; uniform float opacity; varying vec3 n; varying vec3 v;
       void main(){float rim=pow(1.0-clamp(abs(dot(normalize(n),normalize(v))),0.0,1.0),1.85);
-      gl_FragColor=vec4(tint*(0.45+rim*0.9),clamp(opacity*(0.07+rim*2.85),0.0,0.85));
+      gl_FragColor=vec4(tint*(0.45+rim*0.9),clamp(opacity*(0.26+rim*3.15),0.0,0.85));
       #include <colorspace_fragment>
       }`,
     transparent:true,depthWrite:false,side:FrontSide,toneMapped:false
@@ -315,7 +324,7 @@ function OrganGeometry({
       }
       if(labRow && labRow.status!=='unknown'){
         const speed=labRow.status==='optimal'?1:labRow.status==='attention'?1.3:1.6;
-        m.emissiveIntensity=.32+.1*Math.sin(t*speed*2);
+        m.emissiveIntensity=.13+.045*Math.sin(t*speed*2);
       }
     }
   });
@@ -330,8 +339,8 @@ function OrganGeometry({
         if(material.side!==side){material.side=side;material.needsUpdate=true}
         material.color.set(color);
         material.emissive.set(labRow&&labRow.status!=='unknown' ? statusColors[labRow.status] : highlighted ? '#e6a132' : color);
-        material.emissiveIntensity = labRow&&labRow.status!=='unknown' ? 0.48 : highlighted ? 0.38 : active ? 0.11 : illuminated ? 0.17 : 0.025;
-        const alpha = ghost && selected && !active ? 0.12 : labMode&&(!labRow||labRow.status==='unknown')&&!active ? 0.35 : active&&organId==='lungs'?0.72:opacity;
+        material.emissiveIntensity = labRow&&labRow.status!=='unknown' ? 0.13 : highlighted ? 0.18 : active ? 0.11 : illuminated ? 0.17 : 0.025;
+        const alpha = ghost && selected && !active ? 0.085 : labMode&&(!labRow||labRow.status==='unknown')&&!active ? 0.35 : active&&organId==='lungs'?0.72:opacity;
         const target=Math.min(opacity,alpha,organId==='lungs'&&!active&&illuminated?.56:1);
         if(material.userData.alpha===undefined)material.opacity=target;
         material.userData.alpha=target;
@@ -370,25 +379,25 @@ function OrganGeometry({
     onSelect(organId);
   };
 
-  const anchor=pivot;
-  const label=anchor.clone().add(new Vector3(0.16,0.12,0.18));
+
   return <group ref={meshRef}><primitive object={copy} onClick={select} dispose={null} />
-    {selected===organId&&hotspot&&labFocus?.organ===organId&&<><Line points={[anchor.toArray(),label.toArray()]} color="#78e8ff" lineWidth={1.5}/><mesh position={anchor.toArray()}><sphereGeometry args={[0.008,12,12]}/><meshBasicMaterial color="#a5f5ff"/></mesh>{labFocus?.organ===organId&&<Html position={label.toArray()} center zIndexRange={[10,9]}><div className="lab-callout">{labFocus.biomarker}: {labFocus.value} {labFocus.unit}<small>Ref {rangeLabel(labFocus)} · {labFocus.testDate}</small><small>{labFocus.labSource}</small></div></Html>}</>}
     {hotspot && !selected && !hidden.has(organId) && (!isolate || selected===organId) && <Html position={pivot.toArray()} center zIndexRange={[8,2]}><button type="button" className={'atlas-live-hotspot '+(['liver','kidneys','lungs'].includes(organId)?'pin-left':'pin-right')} aria-label={atlasNames[organId]?.[hi?1:0]||organId} onClick={e=>{e.stopPropagation();onSelect(organId)}} style={{'--hotspot':color} as React.CSSProperties}><span className="atlas-hotspot-dot"/><span>{atlasNames[organId]?.[hi?1:0]||organId}</span></button></Html>}
   </group>;
 }
 
 // Authentic Bone & Skeletal Assembly from BodyParts3D
 function SkeletalAssembly({
+  full,
   visible = true,
   opacity = 0.92,
   onSelect,
 }: {
+  full:boolean;
   visible: boolean;
   opacity?: number;
   onSelect: (name: string) => void;
 }) {
-  const { scene } = useGLTF('/models/skeleton.glb');
+  const { scene } = useGLTF(full?'/models/atlas/skeleton.glb':'/models/skeleton.glb');
   const copy = useMemo(() => {
     const clone = scene.clone(true);
     clone.traverse((o) => {
@@ -415,6 +424,7 @@ function SkeletalAssembly({
     copy.traverse((o) => {
       if (o instanceof Mesh) {
         o.visible = visible;
+        (o.material as MeshStandardMaterial).depthWrite = opacity>=.95;
         (o.material as MeshStandardMaterial).opacity = opacity;
         (o.material as MeshStandardMaterial).transparent = opacity < 1;
         (o.material as MeshStandardMaterial).forceSinglePass = true;
@@ -535,7 +545,8 @@ function CameraRig({view,controls,rotating}:{view:View;controls:React.RefObject<
 }
 
 export interface AnatomyProps {
-  initialLabRows?: LabRow[];
+  initialLabRows?: OfflineRow[];
+  reports?: Report[];
   selected: string | null;
   onSelect: (s: string | null) => void;
   highlighted?: string[];
@@ -549,7 +560,7 @@ export default function Anatomy({
   selected,
   onSelect,
   highlighted = [],
-  initialLabRows = [],
+  initialLabRows = [], reports=[],
   hi = false,
   large = false,
   onOpenCareModal,
@@ -573,7 +584,8 @@ export default function Anatomy({
     window.addEventListener('keydown',exit);
     return ()=>window.removeEventListener('keydown',exit);
   },[immersive]);
-  const [labRows,setLabRows]=useState<LabRow[]>(initialLabRows);
+  const [labRows]=useState(()=>results(reports,initialLabRows));
+  const boneStudy=labRows.some(r=>r.organ==='skeletal')||reports.some(r=>r.type==='lab'&&isSkeletal(r.title));
   const [labFocus,setLabFocus]=useState<LabRow>();
   const [layer,setLayer]=useState(2);
   const reveal = Math.max(0,layer-1);
@@ -581,31 +593,29 @@ export default function Anatomy({
   const labByOrgan=useMemo(()=>{const map:Record<string,LabRow>={};const rank={unknown:-1,optimal:0,attention:1,elevated:2};for(const row of labRows)if(!map[row.organ]||rank[row.status]>rank[map[row.organ].status])map[row.organ]=row;return map},[labRows]);
   const [hotspots,setHotspots]=useState(true);
   const [systemMode,setSystemMode]=useState('all');
+  useEffect(()=>{if(boneStudy&&!selected)applySystem('skeletal')},[boneStudy]);
   const [disabledSystems,setDisabledSystems]=useState<Set<string>>(new Set());
   const [reducedMotion,setReducedMotion]=useState(false);
   useEffect(()=>{const q=window.matchMedia('(prefers-reduced-motion: reduce)');const sync=()=>{setReducedMotion(q.matches);if(q.matches){setAnimate(false);setRotating(false)}};sync();q.addEventListener('change',sync);return()=>q.removeEventListener('change',sync)},[]);
   const [inspectionOpen,setInspectionOpen]=useState(false);
   const [highDetailAvailable,setHighDetailAvailable]=useState(false);
-  const [highDetail,setHighDetail]=useState(false);
+  const [highDetail,setHighDetail]=useState(true);
   useEffect(()=>{const controller=new AbortController();fetch('/models/high-detail/manifest.json',{signal:controller.signal}).then(r=>{if(!r.ok)throw Error('No high-detail tier');return r.json()}).then(m=>{if(!controller.signal.aborted)setHighDetailAvailable(organKeys.every(k=>Number.isFinite(m[k]?.triangles)&&m[k].triangles>0&&typeof m[k].sha256==='string'))}).catch(()=>{});return()=>controller.abort()},[]);
   const [exploded, setExploded] = useState(0);
   const [section, setSection] = useState('none');
   const [sectionOffset, setSectionOffset] = useState(0);
   const [internalSection,setInternalSection]=useState(false);
   const clipping = useMemo(() => section === 'none' ? [] : [new Plane(new Vector3(section === 'sagittal' ? 1 : 0, section === 'transverse' ? 1 : 0, section === 'coronal' ? 1 : 0), -sectionOffset)], [section, sectionOffset]);
-  const [opacity, setOpacity] = useState(0.14);
+  const [opacity, setOpacity] = useState(0.11);
   const [illuminated, setIlluminated] = useState(true);
   const [organSearch, setOrganSearch] = useState('');
-  const [detailMode, setDetailMode] = useState(false);
 
   // States
   const [isolate, setIsolate] = useState(false);
   const [labels, setLabels] = useState(true);
   const [reset, setReset] = useState(0);
   const [rotating, setRotating] = useState(false);
-  const [expanded, setExpanded] = useState(false);
   const [hidden, setHidden] = useState<Set<string>>(new Set());
-  const [showCatalogModal, setShowCatalogModal] = useState(false);
   const [view, setView] = useState<View>({ bounds: whole, direction: 'front', revision: 0 });
   const [organBounds, setOrganBounds] = useState<Record<string, Bounds>>({});
 
@@ -636,13 +646,20 @@ export default function Anatomy({
     }
   }, [selected, selected ? organBounds[selected] : null, exploded]);
 
+  useEffect(()=>{
+    if(selected&&organKeys.includes(selected as Organ)){
+      setShowOrgans(true);setSystemMode('all');setLayer(2);setDisabledSystems(new Set());
+      setLabFocus(prev=>prev?.organ===selected?prev:undefined);
+    }
+  },[selected]);
   const activeOrgan = selected as Organ | null;
   const activeOrganMeta = activeOrgan ? organs[activeOrgan] : null;
   const activeAnatomyData = activeOrgan ? ORGAN_DATA[activeOrgan] : null;
   const isAbnormal = activeOrgan ? highlighted.includes(activeOrgan) : false;
 
   function chooseOrgan(id: string) {
-    setDetailMode(false);setLayer(2);setShowOrgans(true);setSystemMode('all');setDisabledSystems(new Set());setInternalSection(false);setGhost(true);setLabFocus(undefined);
+    setShowSkin(true);
+    setLayer(2);setShowOrgans(true);setSystemMode('all');setDisabledSystems(new Set());setInternalSection(false);setGhost(true);setLabFocus(undefined);
     onSelect(id);
     setHidden((prev) => {
       const next = new Set(prev);
@@ -672,14 +689,15 @@ export default function Anatomy({
   }
 
   function applySystem(mode:string){
+    setDisabledSystems(new Set());setLabFocus(undefined);setInternalSection(false);
     setLayer(2);setSystemMode(mode);onSelect(null);setIsolate(false);setHidden(new Set());setGhost(false);setExploded(0);setSection('none');setShowSkin(true);setShowSkeleton(mode==='all'||mode==='skeletal');setShowVascular(mode==='all'||mode==='circulatory');setShowOrgans(mode!=='skeletal');setView({bounds:whole,direction:'front',revision:Date.now()});
   }
   function restore() {
-    setDetailMode(false);setLabFocus(undefined);
-    setSystemMode('all');setDisabledSystems(new Set());setAnimate(false);time.current=0;setOpacity(.14);setLayer(2);setHotspots(true);
+    setLabFocus(undefined);
+    setSystemMode('all');setDisabledSystems(new Set());setAnimate(false);time.current=0;setOpacity(.11);setLayer(2);setHotspots(true);
     setHidden(new Set());
     setIsolate(false);
-    setOpacity(0.14);
+    setOpacity(0.11);
     setIlluminated(true);
     setRotating(false);
     setShowSkeleton(true);
@@ -691,11 +709,31 @@ export default function Anatomy({
   }
 
   function zoom(factor:number){const ctl=controls.current;if(ctl)void ctl.dollyTo(Math.max(.08,Math.min(30,ctl.distance*factor)),!reducedMotion)}
-  function region(name:string){setLayer(2);onSelect(null);setGhost(false);setIsolate(false);setDetailMode(false);setSystemMode('all');setDisabledSystems(new Set());setShowOrgans(true);setShowSkin(true);setShowSkeleton(true);setShowVascular(true);setHidden(new Set());setSection('none');setExploded(0);setLabFocus(undefined);if(name==='renal'){setView({bounds:organBounds.kidneys??{center:ORGAN_DATA.kidneys.center,size:[.85,.85,.7]},direction:'front',revision:Date.now()})}else if(name==='skeletal'){applySystem('skeletal')}else fitPreset(name==='thorax'?'chest':name==='abdomen'?'abdomen':'front')}
+  function region(name:string){setLayer(2);onSelect(null);setGhost(false);setIsolate(false);setSystemMode('all');setDisabledSystems(new Set());setShowOrgans(true);setShowSkin(true);setShowSkeleton(true);setShowVascular(true);setHidden(new Set());setSection('none');setExploded(0);setLabFocus(undefined);if(name==='renal'){setView({bounds:organBounds.kidneys??{center:ORGAN_DATA.kidneys.center,size:[.85,.85,.7]},direction:'front',revision:Date.now()})}else if(name==='skeletal'){applySystem('skeletal')}else fitPreset(name==='thorax'?'chest':name==='abdomen'?'abdomen':'front')}
+  function focusResult(row:LabRow){
+    applySystem(row.organ==='skeletal'||row.organ==='circulatory'?row.organ:'all');
+    if(organKeys.includes(row.organ as Organ))chooseOrgan(row.organ);
+    setLabFocus(row);
+    if(!immersive)root.current?.scrollIntoView({block:'start',behavior:reducedMotion?'instant':'smooth'});
+  }
+  const systemsBar=<nav className="twin-tabs" aria-label="Body systems">
+    {[['all','Full body','पूरा शरीर'],['skeletal','Skeleton','कंकाल'],['digestive','Digestive','पाचन'],['circulatory','Circulation','रक्त संचार'],['respiratory','Lungs','फेफड़े'],['nervous','Brain','मस्तिष्क']].map(([id,en,h])=>
+      <button type="button" key={id} aria-pressed={systemMode===id} onClick={()=>applySystem(id)}>{hi?h:en}</button>)}
+  </nav>;
+  const reportPanel=labRows.length>0&&<section className="twin-results">
+    <strong>{hi?'जाँच के परिणाम':'Report results'} · {labRows.length}</strong>
+    <small>{hi?'अंग से संबंध केवल जानकारी के लिए है।':'Educational links only. No image interpretation or diagnosis.'}</small>
+    <div>{labRows.map((r,i)=><button type="button" key={i} aria-pressed={labFocus===r} onClick={()=>focusResult(r)}>
+      <b>{r.biomarker} · {r.value} {r.unit}</b>
+      <span>{atlasNames[r.organ]?.[hi?1:0]||({general:'Whole body · no specific match',skeletal:'Skeleton',circulatory:'Circulation'} as Record<string,string>)[r.organ]}</span>
+      <small>{r.reference?'Ref '+r.reference:'No range'} · {r.status==='unknown'?'Not compared':r.status==='optimal'?'Within range':'Outside range'}</small>
+      <small>{r.labSource} {r.testDate}</small>
+    </button>)}</div>
+  </section>;
   return (
     <div
       ref={root}
-      className={'anatomy ' + (large ? 'anatomy-large ' : '') + (expanded ? 'anatomy-expanded ' : '') + (detailMode ? 'anatomy-detail-active' : '')}
+      className={'anatomy twin '+(large?'anatomy-large':'')}
       style={{
         display: 'flex',
         flexDirection: 'column',
@@ -707,247 +745,18 @@ export default function Anatomy({
         color: '#e2ece7',
       }}
     >
-      {/* Top Header Bar */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <div
-            style={{
-              padding: '6px',
-              borderRadius: '8px',
-              backgroundColor: '#14382c',
-              border: '1px solid #235c48',
-              color: '#34d399',
-              display: 'flex',
-              alignItems: 'center',
-            }}
-          >
-            <HeartPulse size={18} />
-          </div>
-          <div>
-            <span
-              style={{
-                fontSize: '11px',
-                fontWeight: 800,
-                letterSpacing: '1px',
-                color: '#6ee7b7',
-                textTransform: 'uppercase',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '6px',
-              }}
-            >
-              <span className="live-dot" />
-              {hi ? 'यथार्थवादी 3D मानव शरीर रचना' : 'AUTHENTIC 3D HUMAN ANATOMY'}
-            </span>
-            <small style={{ fontSize: '10px', color: '#82998e' }}>
-              Z-Anatomy TA2 & BodyParts3D Authentic Geometry
-            </small>
-          </div>
-        </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          {/* Deep Catalog Modal Trigger */}
-          <button
-            type="button"
-            onClick={() => setShowCatalogModal(true)}
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px',
-              padding: '6px 12px',
-              borderRadius: '8px',
-              backgroundColor: '#153328',
-              border: '1px solid #2d6652',
-              color: '#a7f3d0',
-              fontSize: '11px',
-              fontWeight: 700,
-              cursor: 'pointer',
-            }}
-          >
-            <Database size={14} />
-            <span>{hi ? '2,234 संरचनाएं खोजें' : 'Deep Anatomy Catalog (2,234 Meshes)'}</span>
-          </button>
-
-          {/* Fullscreen Expand */}
-          <button
-            data-expand
-            className="icon-button"
-            aria-label={expanded ? 'Exit expanded anatomy' : 'Expand anatomy'}
-            onClick={() => setExpanded(!expanded)}
-            style={{
-              padding: '6px',
-              borderRadius: '8px',
-              backgroundColor: '#14251f',
-              border: '1px solid #1f3b31',
-              color: '#94a39b',
-              cursor: 'pointer',
-            }}
-          >
-            {expanded ? <Minimize size={16} /> : <Maximize size={16} />}
-          </button>
-        </div>
+      <div className="twin-title"><strong>{hi?'3D शरीर':'3D Digital Twin'}</strong>
+        <button type="button" disabled={reducedMotion} aria-pressed={animate} onClick={()=>setAnimate(v=>!v)}>{animate?(hi?'रोकें':'Pause'):(hi?'गति':'Play motion')}</button>
       </div>
-
-      <nav className="atlas-vibrant-systems" aria-label="Camera waypoints">{[['full','Full Body','पूरा शरीर'],['thorax','Thorax','वक्ष'],['abdomen','Abdomen','पेट'],['renal','Renal','गुर्दे'],['skeletal','Skeletal','कंकाल']].map(([id,en,h])=><button key={id} type="button" onClick={()=>region(id)}>{hi?h:en}</button>)}</nav>
-      <div className="atlas-vibrant-actions"><button type="button" onClick={()=>zoom(.75)} aria-label="Zoom in">＋ Zoom in</button><button type="button" onClick={()=>zoom(1.33)} aria-label="Zoom out">− Zoom out</button><button type="button" onClick={restore}>Reset full body</button></div>
-      <details className="atlas-inspection-details"><summary>{hi?'अंग सूची':'Accessible organ index'}</summary><div className="atlas-vibrant-actions">{organKeys.map(k=><button type="button" key={k} onClick={()=>chooseOrgan(k)}>{atlasNames[k][hi?1:0]}</button>)}</div></details>
-      <LabReportExplorer rows={labRows} onRows={r=>{setLabRows(r);setLabFocus(undefined);setGhost(false);onSelect(null);fitPreset('front')}} onFocus={r=>{setDetailMode(false);chooseOrgan(r.organ);setLabFocus(r);setGhost(true);setIsolate(false);setSection('none');setExploded(0)}}/>
-      <label className="atlas-layer-slider">{hi?'परत':'Layer depth'} · {['Shell','Skeleton / vessels','Deep organs'][Math.round(layer)]}
-        <input type="range" min={0} max={2} step={.02} value={layer} onChange={e=>{
-          const depth=Number(e.target.value);
-          setLayer(depth);setShowSkin(true);setShowSkeleton(depth>0);setShowVascular(depth>0);
-          setShowOrgans(depth>1);setSystemMode('all');setIsolate(false);setGhost(false);
-          setDisabledSystems(new Set());
-        }}/>
-      </label>
-      <nav className="atlas-vibrant-systems" aria-label={hi?'शारीरिक तंत्र':'Body systems'}>{[['all','Full body','पूरा शरीर'],['skeletal','Skeletal','कंकाल'],['digestive','Digestive','पाचन'],['circulatory','Circulatory','रक्त संचार'],['respiratory','Respiratory','श्वसन'],['nervous','Brain','मस्तिष्क']].map(([id,en,h])=><button type="button" key={id} aria-pressed={systemMode===id&&!detailMode} onClick={()=>{setDetailMode(false);applySystem(id)}}>{hi?h:en}</button>)}</nav>
-      <div className="atlas-vibrant-actions"><button type="button" aria-pressed={animate} disabled={reducedMotion} onClick={()=>setAnimate(v=>!v)}>{hi?'शैक्षिक गति':'Heartbeat & breathing'} {animate?(hi?'रोकें':'· Pause'):(hi?'चलाएँ':'· Play')}</button><button type="button" aria-pressed={hotspots} onClick={()=>setHotspots(v=>!v)}>{hi?'अंग लेबल':'3D hotspots'}</button><button type="button" aria-pressed={ghost} onClick={()=>setGhost(v=>!v)}>{hi?'पारदर्शी दृश्य':'Ghost mode'}</button><button type="button" aria-pressed={exploded>0} onClick={()=>setExploded(v=>v>0?0:0.35)}>{hi?'अलग दृश्य':'Exploded view'}</button></div>
-      <div className="studio-playback">
-        <button disabled={reducedMotion} type="button" onClick={()=>{time.current=0;setAnimate(true)}}><RotateCcw size={14}/>{hi?'फिर चलाएँ':'Replay'}</button>
-        <label>{hi?'गति':'Speed'} <select disabled={reducedMotion} value={speed} onChange={e=>setSpeed(Number(e.target.value))}>
-          {[.25,.5,1,1.5,2].map(n=><option key={n} value={n}>{n}×</option>)}
-        </select></label>
-        <label>{hi?'गुणवत्ता':'Quality'} <select value={quality} onChange={e=>setQuality(e.target.value as Quality)}>
-          <option value="auto">Auto</option><option value="mobile">Mobile</option><option value="balanced">Balanced</option><option value="studio">Studio</option>
-        </select></label>
-      </div>
-      {animate&&<small className="atlas-motion-notice">{hi?'शैक्षिक एनीमेशन, वास्तविक स्वास्थ्य माप नहीं।':'Illustrative motion · not measured patient physiology.'}</small>}
-      <details className="atlas-inspection-details" open={inspectionOpen} onToggle={e=>setInspectionOpen(e.currentTarget.open)}><summary>{hi?'निरीक्षण उपकरण':'Inspection tools'}</summary><fieldset className="immersive-controls" style={{display:'flex',flexWrap:'wrap',gap:12,alignItems:'center',border:'1px solid #234739',borderRadius:10,padding:10}}>
-        <legend>{hi ? 'इमर्सिव निरीक्षण' : 'Immersive inspection'}</legend>
-        {highDetailAvailable&&<label><input type="checkbox" checked={highDetail} onChange={e=>setHighDetail(e.target.checked)}/> {hi?'उच्च विवरण':'High-detail meshes'}</label>}
-        <label><input type="checkbox" checked={ghost} onChange={e=>setGhost(e.target.checked)}/> {hi ? 'अन्य अंग पारदर्शी' : 'Ghost mode'}</label>
-        <label><input type="checkbox" checked={showOrgans} onChange={e=>setShowOrgans(e.target.checked)}/> {hi ? 'अंग' : 'Organs'}</label>
-        {[['cardiopulmonary','Cardiopulmonary'],['digestive','Digestive / metabolic'],['renal','Renal']].map(([id,label])=><label key={id}><input type="checkbox" checked={!disabledSystems.has(id)} onChange={e=>setDisabledSystems(prev=>{const n=new Set(prev);if(e.target.checked)n.delete(id);else n.add(id);return n})}/>{label}</label>)}
-        <label>{hi ? 'अंगों की दूरी' : 'Exploded spacing'} {Math.round(exploded/0.6*100)}% <input aria-label="Exploded spacing" type="range" min={0} max={0.6} step={0.02} value={exploded} onChange={e=>setExploded(Number(e.target.value))}/></label>
-        <label>{hi ? 'कटाव' : 'Organ section'} <select value={section} onChange={e=>{setSection(e.target.value);setSectionOffset(e.target.value==='transverse'?0.9:0)}}><option value="none">{hi?'बंद':'Off'}</option><option value="sagittal">Sagittal</option><option value="coronal">Coronal</option><option value="transverse">Transverse</option></select></label>
-        {(selected==='heart'||selected==='kidneys')&&<label><input type="checkbox" checked={internalSection} onChange={e=>setInternalSection(e.target.checked)}/> Section selected organ (surface cutaway)</label>}
-        {section !== 'none' && <label>{hi?'कटाव स्थिति':'Section position'} <input type="range" aria-label="Section position" min={section==='transverse'?-2.5:-0.8} max={section==='transverse'?2.5:0.8} step={0.02} value={sectionOffset} onChange={e=>setSectionOffset(Number(e.target.value))}/></label>}
-      </fieldset></details>
-      {/* Layer Visibility Toggles (Ribs, Vessels, Organs, Skin) */}
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: '8px',
-          flexWrap: 'wrap',
-          padding: '8px 12px',
-          backgroundColor: '#0f1f1a',
-          borderRadius: '10px',
-          border: '1px solid #1a382e',
-        }}
-      >
-        <span style={{ fontSize: '10px', fontWeight: 800, textTransform: 'uppercase', color: '#688c7c', letterSpacing: '0.5px' }}>
-          {hi ? 'शारीरिक परतें:' : 'LAYERS:'}
-        </span>
-
-        {/* Skeletal Cage Toggle */}
-        <button
-          type="button"
-          onClick={() => setShowSkeleton(!showSkeleton)}
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '6px',
-            padding: '4px 10px',
-            borderRadius: '6px',
-            fontSize: '11px',
-            fontWeight: 600,
-            cursor: 'pointer',
-            border: showSkeleton ? '1px solid #38bdf8' : '1px solid #253a33',
-            backgroundColor: showSkeleton ? '#0c3547' : '#142520',
-            color: showSkeleton ? '#e0f2fe' : '#7d9188',
-          }}
-        >
-          <Bone size={13} color={showSkeleton ? '#38bdf8' : '#6b7280'} />
-          <span>{hi ? 'पसली पिंजर व रीढ़' : 'Skeletal Cage (Ribs & Spine)'}</span>
-        </button>
-
-        {/* Vascular Tree Toggle */}
-        <button
-          type="button"
-          onClick={() => setShowVascular(!showVascular)}
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '6px',
-            padding: '4px 10px',
-            borderRadius: '6px',
-            fontSize: '11px',
-            fontWeight: 600,
-            cursor: 'pointer',
-            border: showVascular ? '1px solid #f43f5e' : '1px solid #253a33',
-            backgroundColor: showVascular ? '#4c0d17' : '#142520',
-            color: showVascular ? '#ffe4e6' : '#7d9188',
-          }}
-        >
-          <Activity size={13} color={showVascular ? '#f43f5e' : '#6b7280'} />
-          <span>{hi ? 'रक्त वाहिकाएं (महाधमनी)' : 'Vascular Network (Aorta & Veins)'}</span>
-        </button>
-
-        {/* Skin Opacity Slider */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginLeft: 'auto' }}>
-          <button
-            type="button"
-            onClick={() => setShowSkin(!showSkin)}
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '4px',
-              padding: '4px 8px',
-              borderRadius: '6px',
-              fontSize: '10px',
-              cursor: 'pointer',
-              border: showSkin ? '1px solid #22c55e' : '1px solid #253a33',
-              backgroundColor: showSkin ? '#133526' : '#142520',
-              color: showSkin ? '#86efac' : '#7d9188',
-            }}
-          >
-            {showSkin ? <Eye size={12} /> : <EyeOff size={12} />}
-            <span>{hi ? 'त्वचा' : 'Body Skin'}</span>
-          </button>
-
-          {showSkin && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
-              <input
-                type="range"
-                min="0.02"
-                max="0.6"
-                step="0.02"
-                value={opacity}
-                onChange={(e) => setOpacity(+e.target.value)}
-                style={{ width: '65px', accentColor: '#22c55e', cursor: 'pointer' }}
-                title="Adjust Body Transparency"
-              />
-              <span style={{ fontSize: '10px', color: '#94a39b', minWidth: '24px' }}>
-                {Math.round(opacity * 100)}%
-              </span>
-            </div>
-          )}
-        </div>
-      </div>
-
-      <div className="atlas-workspace-switch" role="group" aria-label={hi ? '3D दृश्य' : 'Anatomy visualization mode'}>
-        <button type="button" aria-pressed={!detailMode} onClick={() => setDetailMode(false)}>
-          {hi ? 'शरीर का पूरा दृश्य' : 'Whole body'}
-        </button>
-        <button type="button" aria-pressed={detailMode} onClick={() => setDetailMode(true)}>
-          {hi ? 'विस्तृत 3D संरचनाएं' : 'Detailed 3D atlas'}
-        </button>
-        <span>{hi ? 'हर संरचना अलग से देखें' : 'Explore real anatomical structures individually'}</span>
-      </div>
-      {detailMode ? <Suspense fallback={<p>Loading detailed atlas…</p>}><DetailedAtlasExplorer hi={hi} /></Suspense> : (
-      <>
-      {/* Dedicated label rails sit outside the interactive canvas. */}
+      <div className="twin-grid">
       <div className="atlas-reference-layout atlas-reference-premium">
-      {labels && <aside className="atlas-label-rail" aria-label="Anatomy labels">
-        {['brain','lungs','liver','kidneys'].map(k=><button key={k} type="button" className="atlas-label-card" aria-pressed={selected===k} onClick={()=>chooseOrgan(k)} style={{borderLeftColor:atlasColors[k],'--organ-color':atlasColors[k]} as React.CSSProperties}><strong style={{color:atlasColors[k]}}>{atlasNames[k][hi?1:0]}</strong><span>{atlasDescriptions[k][hi?1:0]}</span></button>)}
-      </aside>}
       <div
-        className={'atlas-stage atlas-stage-v3'+(immersive?' studio-immersive':'')}
+        className={'atlas-stage atlas-stage-v3 twin-viewport'+(immersive?' studio-immersive':'')}
         style={{
           position: 'relative',
           width: '100%',
-          height: expanded ? '72vh' : large ? '540px' : '420px',
+          height: large ? '540px' : '420px',
           borderRadius: '12px',
           overflow: 'hidden',
           backgroundColor: '#081827',
@@ -958,7 +767,7 @@ export default function Anatomy({
           key={reset}
           retry={() => {
             useGLTF.clear('/models/body.glb');
-            useGLTF.clear('/models/skeleton.glb');
+            useGLTF.clear('/models/skeleton.glb');useGLTF.clear('/models/atlas/skeleton.glb');
             useGLTF.clear('/models/vascular.glb');
             setHighDetail(false);setHighDetailAvailable(false);
             setReset((v) => v + 1);
@@ -971,7 +780,7 @@ export default function Anatomy({
             gl={{ alpha: true, antialias: true, powerPreference: 'high-performance' }}
             onCreated={({gl})=>{gl.localClippingEnabled=true}}
             onPointerMissed={() => {
-              onSelect(null);
+              restore();
               setIsolate(false);
             }}
           >
@@ -979,8 +788,8 @@ export default function Anatomy({
             {/* Reference-inspired medical studio lighting; realistic material detail remains visible. */}
             <ambientLight intensity={0.28} color="#ffffff" />
             <hemisphereLight args={['#dceeff', '#344960', 0.65]} />
-            <directionalLight position={[4, 7, 5]} intensity={selected?2.15:2.55} color="#fff5ee" />
-            <directionalLight position={[-4, 2, -4]} intensity={2.35} color="#c3e8ff" />
+            <directionalLight position={[4, 7, 5]} intensity={selected?1.65:2.25} color="#fff5ee" />
+            <directionalLight position={[-4, 2, -4]} intensity={3.1} color="#c3e8ff" />
             <directionalLight position={[0, -5, 2]} intensity={0.65} color="#ffffff" />
 
             <Suspense
@@ -1003,13 +812,13 @@ export default function Anatomy({
               }
             >
               {/* 1. Body Skin Surface */}
-              {showSkin&&<Suspense fallback={null}><BodySilhouette hd={highDetailAvailable&&(highDetail||quality==='studio')} opacity={isolate ? 0 : selected&&ghost ? opacity*.25 : opacity} visible={showSkin} /></Suspense>}
+              {showSkin&&<Suspense fallback={null}><BodySilhouette hd={highDetailAvailable&&((highDetail&&quality!=='mobile')||quality==='studio'||(immersive&&quality!=='mobile'))} opacity={isolate ? 0 : selected&&ghost ? opacity*.18 : opacity} visible={showSkin} /></Suspense>}
 
               {/* 2. Authentic Skeletal Thoracic Assembly from BodyParts3D */}
-              {showSkeleton&&!isolate&&<Suspense fallback={null}><SkeletalAssembly
+              {showSkeleton&&!isolate&&<Suspense fallback={null}><SkeletalAssembly full={systemMode==='skeletal'}
                 visible={showSkeleton && !isolate}
-                opacity={selected && ghost ? 0.012 : systemMode==='skeletal' ? .78 : .78*structure + reveal*(illuminated?.055:.65)}
-                onSelect={(name) => chooseOrgan('heart')} // Framing chest on rib click
+                opacity={selected && ghost ? 0.012 : systemMode==='skeletal' ? 1 : .78*structure + reveal*(illuminated?.055:.65)}
+                onSelect={()=>applySystem('skeletal')}
               /></Suspense>}
 
               {/* 3. Authentic Vascular Tree from BodyParts3D */}
@@ -1023,7 +832,7 @@ export default function Anatomy({
               {showOrgans && organKeys.filter(k=>systemMode==='all'||(systemMode==='digestive'&&['liver','stomach','pancreas','intestines'].includes(k))||(systemMode==='circulatory'&&k==='heart')||(systemMode==='respiratory'&&k==='lungs')||(systemMode==='nervous'&&k==='brain' )).filter(k=>!disabledSystems.has(['heart','lungs'].includes(k)?'cardiopulmonary':['liver','stomach','pancreas','intestines'].includes(k)?'digestive':k==='kidneys'?'renal':'other')).map((k) => (
                 <Suspense key={k} fallback={null}><OrganGeometry
                   key={k}
-                  url={(highDetailAvailable&&(highDetail||quality==='studio'||(selected===k&&quality!=='mobile'))?'/models/high-detail/':'/models/') + k + '.glb'}
+                  url={(highDetailAvailable&&((highDetail&&quality!=='mobile')||quality==='studio'||(immersive&&quality!=='mobile')||(selected===k&&quality!=='mobile'))?'/models/high-detail/':'/models/') + k + '.glb'}
                   organId={k}
                   opacity={reveal}
                   color={atlasColors[k] ?? organs[k].color}
@@ -1033,10 +842,10 @@ export default function Anatomy({
                   onSelect={chooseOrgan}
                   onBounds={rememberBounds}
                   labMode={labRows.length>0}
-                  labRow={labByOrgan[k]}
+                  labRow={labFocus?.organ===k?labFocus:labByOrgan[k]}
                   labFocus={labFocus}
                   time={time} reduced={reducedMotion}
-                  hotspot={!immersive&&hotspots&&labels&&section==='none'&&(selected===k||(!selected&&['brain','heart','liver','intestines'].includes(k)))}
+                  hotspot={hotspots&&labels&&section==='none'&&(selected===k||(!selected&&['brain','heart','liver','intestines'].includes(k)))}
                   hi={hi}
                   ghost={ghost}
                   exploded={exploded}
@@ -1055,106 +864,14 @@ export default function Anatomy({
           </Canvas>
         </ViewerBoundary>
 
-        {selected&&labels&&hotspots&&!immersive&&!hidden.has(selected)&&showOrgans&&
-          <span className="studio-current" role="status">{atlasNames[selected]?.[hi?1:0]}</span>}
+
+        <div className="twin-hud" aria-live="polite">
+          {labFocus?<><b>{labFocus.biomarker} · {labFocus.value} {labFocus.unit}</b><small>{labFocus.reference?'Ref '+labFocus.reference:''} {labFocus.organ==='general'?'No specific match':atlasNames[labFocus.organ]?.[hi?1:0]||labFocus.organ}</small></>:selected?atlasNames[selected]?.[hi?1:0]:systemMode==='skeletal'?(hi?'कंकाल':'Skeleton'):null}
+        </div>
         <button type="button" className="studio-focus" aria-pressed={immersive} onClick={()=>setImmersive(v=>!v)}>
           {immersive ? <Minimize size={15}/> : <Maximize size={15}/>}
           {immersive ? (hi?'बाहर':'Exit') : (hi?'पूर्ण स्क्रीन':'Immerse')}
         </button>
-        <button type="button" className="atlas-illumination-switch"
-          aria-pressed={illuminated}
-          onClick={() => setIlluminated((value) => !value)}
-          title={hi ? 'अंगों की शैक्षिक रोशनी' : 'Educational organ illumination, not diagnostic'}>
-          <Sparkles size={15}/>
-          {illuminated ? (hi ? 'रोशनी चालू' : 'Organ illumination ON') : (hi ? 'रोशनी बंद' : 'Illuminate organs')}
-        </button>
-        <div className="atlas-educational-disclaimer">
-          {hi ? 'सिर्फ शारीरिक शिक्षा • रोग का निदान नहीं' : 'ANATOMY VISUALIZATION · NOT A DIAGNOSIS'}
-        </div>
-
-        {/* Viewport Floating Controls: View Presets & Zoom Tools */}
-        <div
-          className="studio-presets"
-          style={{
-            position: 'absolute',
-            bottom: '12px',
-            left: '12px',
-            display: 'flex',
-            gap: '6px',
-            flexWrap: 'wrap',
-            zIndex: 10,
-          }}
-        >
-          <button
-            type="button"
-            onClick={() => region('full')}
-            style={{
-              padding: '5px 10px',
-              borderRadius: '6px',
-              backgroundColor: 'rgba(15, 31, 26, 0.85)',
-              border: '1px solid #234739',
-              color: '#d1fae5',
-              fontSize: '11px',
-              fontWeight: 600,
-              cursor: 'pointer',
-              backdropFilter: 'blur(4px)',
-            }}
-          >
-            {hi ? 'पूरा शरीर' : 'Full Body'}
-          </button>
-          <button
-            type="button"
-            onClick={() => fitPreset('chest')}
-            style={{
-              padding: '5px 10px',
-              borderRadius: '6px',
-              backgroundColor: 'rgba(15, 31, 26, 0.85)',
-              border: '1px solid #234739',
-              color: '#d1fae5',
-              fontSize: '11px',
-              fontWeight: 600,
-              cursor: 'pointer',
-              backdropFilter: 'blur(4px)',
-            }}
-          >
-            {hi ? 'हृदय व छाती' : 'Chest & Ribs'}
-          </button>
-          <button
-            type="button"
-            onClick={() => fitPreset('abdomen')}
-            style={{
-              padding: '5px 10px',
-              borderRadius: '6px',
-              backgroundColor: 'rgba(15, 31, 26, 0.85)',
-              border: '1px solid #234739',
-              color: '#d1fae5',
-              fontSize: '11px',
-              fontWeight: 600,
-              cursor: 'pointer',
-              backdropFilter: 'blur(4px)',
-            }}
-          >
-            {hi ? 'पेट व आंतें' : 'Abdomen'}
-          </button>
-          <button
-            type="button"
-            onClick={() => fitPreset('head')}
-            style={{
-              padding: '5px 10px',
-              borderRadius: '6px',
-              backgroundColor: 'rgba(15, 31, 26, 0.85)',
-              border: '1px solid #234739',
-              color: '#d1fae5',
-              fontSize: '11px',
-              fontWeight: 600,
-              cursor: 'pointer',
-              backdropFilter: 'blur(4px)',
-            }}
-          >
-            {hi ? 'मस्तिष्क' : 'Cranial / Head'}
-          </button>
-        </div>
-
         {/* Floating Quick Camera Action Bar */}
         <div
           className="studio-tools"
@@ -1244,14 +961,161 @@ export default function Anatomy({
             <RotateCcw size={16} />
           </button>
         </div>
-      </div>
-      {labels && <aside className="atlas-label-rail atlas-label-rail-right" aria-label="More anatomy labels">
-        {['heart','stomach','pancreas','intestines'].map(k=><button key={k} type="button" className="atlas-label-card" aria-pressed={selected===k} onClick={()=>chooseOrgan(k)} style={{borderLeftColor:atlasColors[k],'--organ-color':atlasColors[k]} as React.CSSProperties}><strong style={{color:atlasColors[k]}}>{atlasNames[k][hi?1:0]}</strong><span>{atlasDescriptions[k][hi?1:0]}</span></button>)}
-      </aside>}
-      </div>
-      </>
-      )}
 
+        {immersive&&<div className="twin-dock">
+          {reportPanel}
+          {systemsBar}
+        </div>}
+      </div>
+      </div>
+      {!immersive&&reportPanel}
+      </div>
+      {!immersive&&systemsBar}
+      {onOpenChatWithOrgan&&<button className="twin-ask" type="button" onClick={()=>onOpenChatWithOrgan(selected||'')}>{hi?'सहायक से पूछें':labRows.length?'Discuss report with assistant':'Ask VedaShield'}</button>}
+      <small>{hi?'केवल शैक्षिक मॉडल।':'Illustrative model · Drag to rotate, pinch to zoom. Motion is simulated.'}</small>
+      <details className="twin-settings"><summary>{hi?'दृश्य सेटिंग':'Layers, camera & motion'}</summary>
+      <div className="atlas-vibrant-actions">
+        <button type="button" onClick={()=>fitPreset('back')}>Back view</button>
+        <button type="button" onClick={()=>fitPreset('side')}>Side view</button>
+        <button type="button" onClick={()=>fitPreset('head')}>Head</button>
+        <button type="button" aria-pressed={illuminated} onClick={()=>setIlluminated(v=>!v)}>Lighting</button>
+      </div>
+      <nav className="atlas-vibrant-systems" aria-label="Camera waypoints">{[['full','Full Body','पूरा शरीर'],['thorax','Thorax','वक्ष'],['abdomen','Abdomen','पेट'],['renal','Renal','गुर्दे'],['skeletal','Skeletal','कंकाल']].map(([id,en,h])=><button key={id} type="button" onClick={()=>region(id)}>{hi?h:en}</button>)}</nav>
+      <label className="atlas-layer-slider">{hi?'परत':'Layer depth'} · {['Shell','Skeleton / vessels','Deep organs'][Math.round(layer)]}
+        <input type="range" min={0} max={2} step={.02} value={layer} onChange={e=>{
+          const depth=Number(e.target.value);
+          setLayer(depth);setShowSkin(true);setShowSkeleton(depth>0);setShowVascular(depth>0);
+          setShowOrgans(depth>1);setSystemMode('all');setIsolate(false);setGhost(false);
+          setDisabledSystems(new Set());
+        }}/>
+      </label>
+      <div className="atlas-vibrant-actions"><button type="button" aria-pressed={animate} disabled={reducedMotion} onClick={()=>setAnimate(v=>!v)}>{hi?'शैक्षिक गति':'Heartbeat & breathing'} {animate?(hi?'रोकें':'· Pause'):(hi?'चलाएँ':'· Play')}</button><button type="button" aria-pressed={hotspots} onClick={()=>setHotspots(v=>!v)}>{hi?'अंग लेबल':'3D hotspots'}</button><button type="button" aria-pressed={ghost} onClick={()=>setGhost(v=>!v)}>{hi?'पारदर्शी दृश्य':'Ghost mode'}</button><button type="button" aria-pressed={exploded>0} onClick={()=>setExploded(v=>v>0?0:0.35)}>{hi?'अलग दृश्य':'Exploded view'}</button></div>
+      <div className="studio-playback">
+        <button disabled={reducedMotion} type="button" onClick={()=>{time.current=0;setAnimate(true)}}><RotateCcw size={14}/>{hi?'फिर चलाएँ':'Replay'}</button>
+        <label>{hi?'गति':'Speed'} <select disabled={reducedMotion} value={speed} onChange={e=>setSpeed(Number(e.target.value))}>
+          {[.25,.5,1,1.5,2].map(n=><option key={n} value={n}>{n}×</option>)}
+        </select></label>
+        <label>{hi?'गुणवत्ता':'Quality'} <select value={quality} onChange={e=>setQuality(e.target.value as Quality)}>
+          <option value="auto">Auto</option><option value="mobile">Mobile</option><option value="balanced">Balanced</option><option value="studio">Studio</option>
+        </select></label>
+      </div>
+      {animate&&<small className="atlas-motion-notice">{hi?'शैक्षिक एनीमेशन, वास्तविक स्वास्थ्य माप नहीं।':'Illustrative motion · not measured patient physiology.'}</small>}
+      <details className="atlas-inspection-details" open={inspectionOpen} onToggle={e=>setInspectionOpen(e.currentTarget.open)}><summary>{hi?'निरीक्षण उपकरण':'Inspection tools'}</summary><fieldset className="immersive-controls" style={{display:'flex',flexWrap:'wrap',gap:12,alignItems:'center',border:'1px solid #234739',borderRadius:10,padding:10}}>
+        <legend>{hi ? 'इमर्सिव निरीक्षण' : 'Immersive inspection'}</legend>
+        {highDetailAvailable&&<label><input type="checkbox" checked={highDetail} onChange={e=>setHighDetail(e.target.checked)}/> {hi?'उच्च विवरण':'High-detail meshes'}</label>}
+        <label><input type="checkbox" checked={ghost} onChange={e=>setGhost(e.target.checked)}/> {hi ? 'अन्य अंग पारदर्शी' : 'Ghost mode'}</label>
+        <label><input type="checkbox" checked={showOrgans} onChange={e=>setShowOrgans(e.target.checked)}/> {hi ? 'अंग' : 'Organs'}</label>
+        {[['cardiopulmonary','Cardiopulmonary'],['digestive','Digestive / metabolic'],['renal','Renal']].map(([id,label])=><label key={id}><input type="checkbox" checked={!disabledSystems.has(id)} onChange={e=>setDisabledSystems(prev=>{const n=new Set(prev);if(e.target.checked)n.delete(id);else n.add(id);return n})}/>{label}</label>)}
+        <label>{hi ? 'अंगों की दूरी' : 'Exploded spacing'} {Math.round(exploded/0.6*100)}% <input aria-label="Exploded spacing" type="range" min={0} max={0.6} step={0.02} value={exploded} onChange={e=>setExploded(Number(e.target.value))}/></label>
+        <label>{hi ? 'कटाव' : 'Organ section'} <select value={section} onChange={e=>{setSection(e.target.value);setSectionOffset(e.target.value==='transverse'?0.9:0)}}><option value="none">{hi?'बंद':'Off'}</option><option value="sagittal">Sagittal</option><option value="coronal">Coronal</option><option value="transverse">Transverse</option></select></label>
+        {(selected==='heart'||selected==='kidneys')&&<label><input type="checkbox" checked={internalSection} onChange={e=>setInternalSection(e.target.checked)}/> Section selected organ (surface cutaway)</label>}
+        {section !== 'none' && <label>{hi?'कटाव स्थिति':'Section position'} <input type="range" aria-label="Section position" min={section==='transverse'?-2.5:-0.8} max={section==='transverse'?2.5:0.8} step={0.02} value={sectionOffset} onChange={e=>setSectionOffset(Number(e.target.value))}/></label>}
+      </fieldset></details>
+      {/* Layer Visibility Toggles (Ribs, Vessels, Organs, Skin) */}
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: '8px',
+          flexWrap: 'wrap',
+          padding: '8px 12px',
+          backgroundColor: '#0f1f1a',
+          borderRadius: '10px',
+          border: '1px solid #1a382e',
+        }}
+      >
+        <span style={{ fontSize: '10px', fontWeight: 800, textTransform: 'uppercase', color: '#688c7c', letterSpacing: '0.5px' }}>
+          {hi ? 'शारीरिक परतें:' : 'LAYERS:'}
+        </span>
+
+        {/* Skeletal Cage Toggle */}
+        <button
+          type="button"
+          onClick={() => setShowSkeleton(!showSkeleton)}
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: '6px',
+            padding: '4px 10px',
+            borderRadius: '6px',
+            fontSize: '11px',
+            fontWeight: 600,
+            cursor: 'pointer',
+            border: showSkeleton ? '1px solid #38bdf8' : '1px solid #253a33',
+            backgroundColor: showSkeleton ? '#0c3547' : '#142520',
+            color: showSkeleton ? '#e0f2fe' : '#7d9188',
+          }}
+        >
+          <Bone size={13} color={showSkeleton ? '#38bdf8' : '#6b7280'} />
+          <span>{hi ? 'पसली पिंजर व रीढ़' : 'Ribs & spine'}</span>
+        </button>
+
+        {/* Vascular Tree Toggle */}
+        <button
+          type="button"
+          onClick={() => setShowVascular(!showVascular)}
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: '6px',
+            padding: '4px 10px',
+            borderRadius: '6px',
+            fontSize: '11px',
+            fontWeight: 600,
+            cursor: 'pointer',
+            border: showVascular ? '1px solid #f43f5e' : '1px solid #253a33',
+            backgroundColor: showVascular ? '#4c0d17' : '#142520',
+            color: showVascular ? '#ffe4e6' : '#7d9188',
+          }}
+        >
+          <Activity size={13} color={showVascular ? '#f43f5e' : '#6b7280'} />
+          <span>{hi ? 'रक्त वाहिकाएं (महाधमनी)' : 'Vascular Network (Aorta & Veins)'}</span>
+        </button>
+
+        {/* Skin Opacity Slider */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginLeft: 'auto' }}>
+          <button
+            type="button"
+            onClick={() => setShowSkin(!showSkin)}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '4px',
+              padding: '4px 8px',
+              borderRadius: '6px',
+              fontSize: '10px',
+              cursor: 'pointer',
+              border: showSkin ? '1px solid #22c55e' : '1px solid #253a33',
+              backgroundColor: showSkin ? '#133526' : '#142520',
+              color: showSkin ? '#86efac' : '#7d9188',
+            }}
+          >
+            {showSkin ? <Eye size={12} /> : <EyeOff size={12} />}
+            <span>{hi ? 'त्वचा' : 'Body Skin'}</span>
+          </button>
+
+          {showSkin && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: '4px' }}>
+              <input
+                type="range"
+                min="0.02"
+                max="0.6"
+                step="0.02"
+                value={opacity}
+                onChange={(e) => setOpacity(+e.target.value)}
+                style={{ width: '65px', accentColor: '#22c55e', cursor: 'pointer' }}
+                title="Adjust Body Transparency"
+              />
+              <span style={{ fontSize: '10px', color: '#94a39b', minWidth: '24px' }}>
+                {Math.round(opacity * 100)}%
+              </span>
+            </div>
+          )}
+        </div>
+      </div>
+
+
+      </details>
       <div className="atlas-search-v3"><input aria-label={hi ? 'अंग खोजें' : 'Search anatomy'} placeholder={hi ? 'अंग खोजें…' : 'Search organs…'} value={organSearch} onChange={(e) => setOrganSearch(e.target.value)} /><button type="button" aria-pressed={isolate} disabled={!selected} onClick={() => setIsolate(v => !v)}>{isolate ? (hi ? 'पूरा शरीर' : 'Show body') : (hi ? 'अलग देखें' : 'Isolate organ')}</button></div>
       <div className="atlas-organ-list-v3" style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
         {organKeys.filter(k => (k + ' ' + organs[k].en + ' ' + organs[k].hi).toLowerCase().includes(organSearch.trim().toLowerCase())).map((k) => {
@@ -1556,57 +1420,8 @@ export default function Anatomy({
             </div>
           </div>
         </section>
-      ) : (
-        <div
-          style={{
-            padding: '12px 16px',
-            backgroundColor: '#0f1f1a',
-            borderRadius: '10px',
-            border: '1px solid #1a382e',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: '10px',
-            color: '#94a39b',
-            fontSize: '12px',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <Info size={16} color="#34d399" />
-            <span>
-              {hi
-                ? '3D मॉडल पर किसी भी अंग (जैसे हृदय, लिवर, पैंक्रियाज) पर क्लिक करें या ऊपर बटन चुनें।'
-                : 'Click any organ (Heart, Liver, Pancreas, Kidneys, etc.) in the 3D body to inspect realistic structure & simple health care insights.'}
-            </span>
-          </div>
 
-          <button
-            type="button"
-            onClick={() => chooseOrgan('heart')}
-            style={{
-              padding: '5px 12px',
-              borderRadius: '6px',
-              backgroundColor: '#1b4332',
-              border: '1px solid #2d6a4f',
-              color: '#a7f3d0',
-              fontWeight: 600,
-              fontSize: '11px',
-              cursor: 'pointer',
-              whiteSpace: 'nowrap',
-            }}
-          >
-            {hi ? 'उदाहरण: हृदय चुनें' : 'Try: Select Heart'}
-          </button>
-        </div>
-      )}
-
-      {/* Deep BodyParts3D & Z-Anatomy 2,234 Meshes Catalog Modal */}
-      <DeepAnatomyModal
-        isOpen={showCatalogModal}
-        onClose={() => setShowCatalogModal(false)}
-        onSelectOrgan={(org) => chooseOrgan(org)}
-        hi={hi}
-      />
+      ) : null}
     </div>
   );
 }

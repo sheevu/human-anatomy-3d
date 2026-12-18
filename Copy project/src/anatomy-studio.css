@@ -280,3 +280,74 @@ body:has(.studio-immersive){overflow:hidden}
   .anatomy .atlas-stage .atlas-illumination-switch{bottom:76px;top:auto;width:76px;font-size:9px}
   .anatomy .atlas-stage .atlas-live-hotspot{min-height:28px}
 }
+
+/* One viewport for reports and free exploration. */
+.card:has(.twin),.detail-grid>div,.dashboard-grid>*,.anatomy-page-grid>*{min-width:0}
+.anatomy.twin{background:linear-gradient(145deg,#092536,#05131e)!important;border:1px solid #1c4659!important;padding:12px!important;color:#e6f8ff!important;gap:10px!important;width:100%;max-width:100%}
+.twin-title,.twin-tabs,.twin-grid,.twin-results>div{display:flex;gap:8px;min-width:0}
+.twin-title{align-items:center;justify-content:space-between;font-size:15px}
+.twin-tabs,.twin-results>div{overflow:auto;scrollbar-width:thin;scrollbar-color:#316078 transparent;overscroll-behavior:contain}
+.twin .twin-title button,.twin .twin-tabs button,.twin .twin-results button{background:#102e40;border:1px solid #295064;color:#d4effc;border-radius:10px;min-height:42px;padding:8px 12px;font-size:13px;white-space:nowrap;flex:none}
+.twin .twin-tabs button[aria-pressed=true],.twin .twin-results button[aria-pressed=true],.twin .twin-title button[aria-pressed=true]{color:#bffaff;border-color:#5feaff;background:#114456;box-shadow:inset 0 0 14px #45dfff1f}
+.twin-grid{flex-direction:column}
+.twin .atlas-reference-layout.atlas-reference-premium{display:block!important;min-width:0;flex:1;padding:0!important}
+.twin .atlas-reference-premium .atlas-stage.twin-viewport{background:radial-gradient(ellipse at 50% 39%,#20526a,#0b2437 51%,#040e1b 90%)!important;border:1px solid #346079!important;height:clamp(340px,65dvh,860px)!important;min-height:0!important}
+.twin .atlas-reference-premium .atlas-stage.twin-viewport.studio-immersive{height:100dvh!important;max-height:none!important;z-index:10002!important}
+.twin .twin-viewport .studio-focus{top:10px;left:10px;min-height:40px}
+.twin .twin-viewport .studio-tools{top:10px!important;right:8px!important;z-index:16;flex-direction:column!important;gap:5px!important}
+.twin .twin-viewport .studio-tools button{width:36px;height:38px;min-height:38px}
+.twin-hud{position:absolute;left:10px;bottom:10px;max-width:calc(100% - 20px);color:#c9faff;background:#071d2fe8;pointer-events:none;padding:8px 12px;border-left:2px solid #65e7ff;z-index:14;font-size:13px;overflow-wrap:anywhere}
+.twin-hud:empty{display:none}
+.twin small,.twin-results span{display:block;font-size:12px;color:#acccdc;line-height:1.45}
+.twin-results{display:grid;gap:5px;min-width:0;color:#d7f6ff;grid-template-columns:minmax(0,1fr)}
+.twin-results>div{max-height:65dvh}
+.twin .twin-results button{display:block;text-align:left;white-space:normal;overflow-wrap:anywhere;width:min(215px,82%);line-height:1.55}
+.twin-results span{color:#69deef}
+.twin-settings summary{padding:10px 0;cursor:pointer;color:#97dfef}
+.twin-dock{position:absolute;bottom:0;left:0;right:0;padding:8px 10px max(10px,env(safe-area-inset-bottom));z-index:16;background:#051523ed}
+.twin-dock .twin-results>strong,.twin-dock .twin-results>small,.twin-dock .twin-results button small{display:none}
+.twin-dock .twin-results>div{max-height:80px;margin-bottom:6px}
+.twin .studio-immersive .twin-hud{bottom:72px}
+.twin .studio-immersive:has(.twin-results) .twin-hud{bottom:152px}
+.twin .studio-immersive>div:first-child{height:calc(100% - 64px)!important}
+.twin .studio-immersive:has(.twin-results)>div:first-child{height:calc(100% - 145px)!important}
+@container(min-width:820px){
+ .twin-grid{flex-direction:row}
+ .twin-grid>.twin-results{width:255px;align-content:start;grid-template-rows:auto auto minmax(0,1fr);max-height:65dvh}
+ .twin-grid>.twin-results>div{flex-direction:column}
+ .twin-grid>.twin-results button{width:100%}
+}
+@media(max-width:760px){
+ .detail-grid,.anatomy-page-grid,.dashboard-grid:has(.twin){display:flex!important;flex-direction:column!important;gap:12px}
+ .detail-grid>div:has(.twin){order:-1}
+ .card:has(.twin){padding:5px!important}
+ .anatomy.twin{padding:7px!important}
+ .public-atlas{padding:8px!important}
+ .twin .twin-viewport .atlas-live-hotspot{--reach:8cqw;font-size:9px;padding:3px 5px}
+ .twin .atlas-organ-list-v3{flex-wrap:nowrap!important;overflow:auto}
+ .twin .atlas-organ-list-v3 button{flex:none}
+}
+.twin-chat{display:flex;flex-direction:column;gap:12px;height:clamp(330px,72dvh,800px);min-width:0;padding:14px}
+.twin-chat header,.twin-chat nav,.twin-chat form{display:flex;align-items:center;gap:8px}
+.twin-chat header button{margin-left:auto}
+.twin-chat nav{overflow:auto}
+.twin-chat nav button{flex:none;padding:9px;border-radius:20px;background:#e0f4ee;color:#145542;font-size:13px}
+.twin-chat [role=log]{overflow:auto;flex:1;min-height:0}
+.twin-chat p{white-space:pre-wrap;overflow-wrap:anywhere;padding:12px;background:#f1f7f7;color:#1c403c;max-width:90%;width:fit-content;border-radius:14px 14px 14px 2px}
+.twin-chat p.mine{margin-left:auto;background:#116558;color:white;border-radius:14px 14px 2px 14px}
+.twin-chat form input{min-width:0;flex:1;margin:0;font-size:16px}
+.local-review{display:grid;gap:12px;margin-block:16px;min-width:0}
+.local-review fieldset{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));border:1px solid #bdd5d1;border-radius:10px;gap:8px;min-width:0}
+.local-review input[type=checkbox]{width:auto}
+.local-review label{min-width:0}
+.twin{scroll-margin-top:66px}
+.twin .twin-ask{color:#9cf4ea;background:#0f3645;border:1px solid #226073;padding:10px;border-radius:10px}
+@media(max-width:600px){.twin-chat{height:clamp(330px,68dvh,700px)}.welcome:has(+.twin-chat){display:none}}
+@media(max-height:500px) and (orientation:landscape){
+ .twin .studio-immersive .studio-tools{flex-direction:row!important}
+ .twin .studio-immersive:has(.twin-results)>div:first-child{width:calc(100% - 170px)!important;height:100%!important}
+ .twin .studio-immersive:has(.twin-results) .twin-dock{top:54px;left:auto;width:170px;overflow:auto}
+ .twin-dock .twin-results>div,.twin-dock .twin-tabs{flex-direction:column;max-height:none}
+ .twin-dock .twin-results button{width:100%}
+ .twin .studio-immersive:has(.twin-results) .twin-hud{bottom:8px;max-width:40%}
+}

@@ -7,10 +7,9 @@ export default function LabReportExplorer({rows,onRows,onFocus,initialText=''}:{
  const generation=useRef(0);
  function reset(){generation.current++;setConfirmed(false);setDraft(undefined);setJson(undefined);setError('')}
  function extract(s:string,format:'csv'|'text'){reset();try{setDraft(parseLabReport(s,format))}catch(e){setError(String(e))}}
- return <details className="lab-hud" open={initialText?true:undefined}><summary>Lab Report Explorer · offline</summary>
+ return <details className="lab-hud" open={initialText?true:undefined}><summary>CSV, JSON & sample reports</summary>
  <div className="lab-actions"><button type="button" onClick={()=>{reset();onRows(parseLab(sampleReport))}}>Load sample report</button><button type="button" onClick={()=>{reset();onRows([]);setText('');setSource('');setDate('')}}>Clear</button></div>
  <label>Upload CSV or JSON <input type="file" accept=".csv,.json,text/csv,application/json" onChange={async e=>{const f=e.target.files?.[0];e.target.value='';if(!f)return;reset();const token=generation.current;try{if(f.size>1000000)throw Error('Maximum 1 MB');const s=await f.text();if(token!==generation.current)return;if(f.name.toLowerCase().endsWith('.json'))setJson(parseLab(JSON.parse(s)));else extract(s,'csv')}catch(err){if(token===generation.current)setError(String(err))}}}/></label>
- <label>Paste report text<textarea rows={4} value={text} placeholder="ALT: 68 U/L | 7–56" onChange={e=>{reset();setText(e.target.value)}}/></label><button type="button" onClick={()=>extract(text,'text')}>Extract biomarkers</button>
  {draft&&<><label>Lab source <input value={source} onChange={e=>{setSource(e.target.value);setConfirmed(false)}}/></label><label>Test date <input type="date" value={date} onChange={e=>{setDate(e.target.value);setConfirmed(false)}}/></label></>}
  {(draft||json)&&<section><h4>Review extracted values</h4>{(draft?.biomarkers||json||[]).map((r,i)=><div key={i} className="lab-review"><strong>{r.biomarker}: {r.value} {r.unit}</strong><small>Ref: {rangeLabel({...r,labSource:'',testDate:''})}</small><small>{r.rawLine||''}</small></div>)}{draft?.warnings.map((w,i)=><p key={i} role="status">Skipped: {w}</p>)}
  <label><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/> I checked the extracted values, units and ranges against the original.</label>
